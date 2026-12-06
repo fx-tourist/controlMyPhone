@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ControlMyPhone，让支持 MCP 的 Agent 通过 Android 无障碍服务操作你的手机。下载客户端，连接设备，开始使用。">
+  <meta name="theme-color" content="#f7f8fa">
+  <title>ControlMyPhone · 让 Agent 连上你的手机</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="header wrap">
+    <a class="brand" href="/" aria-label="ControlMyPhone 首页"><img src="/assets/icon.svg" width="32" height="32" alt=""><span>ControlMyPhone</span></a>
+    <nav aria-label="主导航"><a href="#start">开始使用</a><a href="#configure">MCP 配置</a><a class="nav-download" href="#download">下载 App</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="small-line"></span> ANDROID × MCP</p>
+        <h1 id="hero-title">让你的 Agent，<br><span>连上真实手机。</span></h1>
+        <p class="hero-description">读取屏幕、点击、滑动、输入。<br>通过一个 MCP 连接，把手机操作交给你的 Agent。</p>
+        <div class="hero-actions"><a class="button primary" href="#download">下载 Android 客户端</a><a class="text-link" href="#configure">查看 MCP 配置</a></div>
+        <p class="hero-meta">Android 7.0+ <span>·</span> 基础操作无需 Root <span>·</span> WebSocket 连接</p>
+      </div>
+      <div class="connection-visual" aria-label="连接流程示意：Agent 经 MCP 服务器连接 Android 手机">
+        <div class="visual-label">从一句指令，到手机上的动作</div>
+        <div class="agent-panel"><div class="panel-top"><span class="agent-symbol">✳</span><strong>你的 Agent</strong><span class="mono">MCP</span></div><p>「打开应用，找到我需要的信息。」</p><div class="tool-call"><span>tool call</span><code>open_app</code></div></div>
+        <div class="connection-line"><span></span><code>WebSocket</code><span></span></div>
+        <div class="phone"><div class="phone-camera"></div><div class="phone-content"><div class="phone-logo"><img src="/assets/icon.svg" width="28" height="28" alt=""><strong>ControlMyPhone</strong></div><p class="phone-heading">准备接收指令</p><div class="phone-row"><span>设备</span><b>我的 Android</b></div><div class="phone-row"><span>连接方式</span><b>WebSocket</b></div><div class="phone-operation"><span class="operation-icon">⌘</span><div><b>Agent 操作</b><span>读取 UI · 点击 · 输入</span></div></div><div class="phone-bottom">由你连接，由你掌控</div></div></div>
+        <p class="visual-caption">连接流程示意，非实时设备状态</p>
+      </div>
+    </section>
+
+    <div class="capability-strip"><div class="wrap"><span>屏幕与 UI 树</span><span>点击与滑动</span><span>文字输入</span><span>应用管理</span><span>Shell 与任务</span></div></div>
+
+    <section id="start" class="section wrap" aria-labelledby="start-title">
+      <div class="section-intro"><p class="eyebrow">GET STARTED</p><h2 id="start-title">把连接准备好，<br>其余交给 Agent。</h2><p>手机端和 Agent 端各配置一次，即可通过 MCP 调用设备工具。</p></div>
+      <div class="setup-grid">
+        <article><span class="step-label">手机端</span><h3>安装并开启权限</h3><p>下载 Android 客户端，按 App 提示开启无障碍服务。按需允许通知、悬浮窗及后台运行，减少连接被系统中断的情况。</p><a class="underlined" href="#download">获取客户端</a></article>
+        <article><span class="step-label">设备连接</span><h3>填入服务器地址</h3><p>在 App 中设置客户端名称和操作密码，连接下方服务器。首次使用会等待 Agent 发起授权；名称重名时请按提示修改。</p><div class="copy-line"><code id="ws-address">wss://control.example.invalid/ws/device</code><button class="icon-button" type="button" data-copy="ws-address" aria-label="复制 WebSocket 地址">复制</button></div></article>
+        <article><span class="step-label">Agent 端</span><h3>添加 MCP 服务</h3><p>将下方配置添加到 MCP 客户端，用 <code>list_devices</code> 找到手机。Agent 首次请求操作时，核对手机与 Agent 显示的校验码并点“允许”，后续自动连接。</p><a class="underlined" href="#configure">查看配置示例</a></article>
+      </div>
+    </section>
+
+    <section id="configure" class="configure-section" aria-labelledby="configure-title"><div class="wrap configure-grid">
+      <div class="configure-copy"><p class="eyebrow">ONE CONNECTION</p><h2 id="configure-title">你的工具，<br>现在多了一台手机。</h2><p>使用 HTTP MCP 配置，将 ControlMyPhone 接入现有工作流。</p><dl class="credential-notes"><div><dt>MCP Token</dt><dd>向服务管理员获取，用于连接 MCP 服务。请替换示例中的 <code>YOUR_MCP_TOKEN</code>。</dd></div><div><dt>设备操作密码</dt><dd>在手机 App 中设置，调用操作工具时通过 <code>password</code> 参数传入；它与 MCP Token 分开使用。</dd></div><div><dt>首次设备授权</dt><dd>Agent 调用 <code>request_device_authorization(client_name="我的手机")</code>，手机弹出校验码和“允许／拒绝”。确认两端校验码一致后点允许，设备会记住授权，后续自动连接。</dd></div></dl><p class="config-note">多台客户端在线时，用 <code>client_name</code> 按名称选择；只有一台时可省略。名称归属会保留，设备离线也不会被其他设备抢用。</p></div>
+      <div class="code-panel"><div class="code-toolbar"><div role="tablist" aria-label="MCP 客户端配置"><button id="tab-cursor" type="button" role="tab" aria-selected="true" aria-controls="config-code" data-client="cursor">Cursor / 通用</button><button id="tab-vscode" type="button" role="tab" aria-selected="false" aria-controls="config-code" data-client="vscode" tabindex="-1">VS Code</button></div><button id="copy-config" class="copy-config" type="button">复制配置</button></div><pre id="config-code" role="tabpanel" aria-labelledby="tab-cursor" tabindex="0"><code id="config-json">{
+  "mcpServers": {
+    "controlmyphone": {
+      "type": "http",
+      "url": "https://control.example.invalid/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_MCP_TOKEN"
+      }
+    }
+  }
+}</code></pre><div class="code-footer"><span>Streamable HTTP</span><span>配置示例 · Token 为占位符</span></div></div>
+    </div></section>
+
+    <section id="download" class="section wrap download-section" aria-labelledby="download-title">
+      <div class="download-copy"><p class="eyebrow">ANDROID CLIENT</p><h2 id="download-title">从你的手机开始。</h2><p>安装最新客户端，开启手机与 Agent 的连接。</p><span class="release-tag">开发版 · Debug 签名</span><p class="download-note">当前提供开发构建，用于测试和开发分发。安装前请确认来源；不同签名的旧版可能无法直接覆盖安装。</p></div>
+      <div class="release-panel" aria-live="polite"><div class="release-heading"><img src="/assets/icon.svg" width="48" height="48" alt=""><div><h3>ControlMyPhone</h3><p id="release-version">正在读取最新版本…</p></div><span class="file-type">APK</span></div><p id="release-notes">正在检查可下载的客户端。</p><a id="download-apk" class="button primary download-button" aria-disabled="true">正在检查版本</a><p id="release-details" class="release-details">Android 7.0+ · 截图功能需 Android 11+</p><details id="checksum-details" hidden><summary>校验文件 SHA-256</summary><code id="release-sha"></code><button class="icon-button" type="button" data-copy="release-sha">复制校验值</button></details><noscript><p>请启用 JavaScript 查看版本信息，或通过<a href="/downloads/controlmyphone-latest.apk">最新 APK 下载入口</a>获取已发布客户端。</p></noscript></div>
+    </section>
+
+    <section class="faq-section wrap" aria-labelledby="faq-title"><h2 id="faq-title">连接前，你可能想知道</h2><div class="faq-list"><details><summary>需要 Root 或 ADB 吗？</summary><p>点击、滑动、输入和读取 UI 等基础操作依赖 Android 无障碍服务，无需 Root。普通 Shell 以 App 自身权限执行；需要更高权限的命令必须在已 Root 的设备上单独授权，普通 Shell 不等于 ADB Shell。</p></details><details><summary>怎样停止 Agent 操作？</summary><p>在 App 中断开服务器连接即可停止接收新的远程指令。也可关闭无障碍服务。熄屏时是否保持连接由 App 设置决定；已经派发的后台 Shell 任务需单独结束。</p></details><details><summary>为什么连接后又断开了？</summary><p>检查 App 中的空闲超时、熄屏连接设置和后台权限。默认连续五分钟没有有效指令会断开连接，默认自动重连最多三次；两项均可在设置中调整。</p></details></div></section>
+  </main>
+  <footer class="footer wrap"><a class="brand" href="/"><img src="/assets/icon.svg" width="24" height="24" alt=""><span>ControlMyPhone</span></a><p>手机与 Agent 之间，保持一个简单的连接。</p><span>Android × MCP</span></footer>
+  <div id="copy-status" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

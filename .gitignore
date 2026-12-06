@@ -1,0 +1,42 @@
+# Local credentials and runtime state
+.env
+.env.*
+!.env.example
+local.properties
+google-services.json
+*.jks
+*.keystore
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.log
+
+# Editors and caches
+.idea/
+.vscode/
+.cursor/
+*.iml
+.DS_Store
+.gradle/
+.kotlin/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Build and release output
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+releases/
+artifacts/
+*.apk
+*.aab
+
+# Research checkouts are kept outside this repository
+github-src/

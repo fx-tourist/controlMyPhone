@@ -1,0 +1,1437 @@
+{
+  "tools": {
+    "close_app": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "packageName": {
+          "title": "Packagename",
+          "type": "string"
+        },
+        "force": {
+          "default": true,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password",
+        "packageName"
+      ],
+      "type": "object",
+      "title": "close_appArguments"
+    },
+    "diff_tree": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "default": 0,
+          "title": "Timeoutseconds",
+          "type": "number"
+        },
+        "full": {
+          "default": false,
+          "title": "Full",
+          "type": "boolean"
+        },
+        "diffParts": {
+          "default": "added,removed,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "limit": {
+          "default": 0,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "diff_treeArguments"
+    },
+    "get_device_authorization": {
+      "properties": {
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "waitTimeoutMs": {
+          "default": 0,
+          "title": "Waittimeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "request_id"
+      ],
+      "type": "object",
+      "title": "get_device_authorizationArguments"
+    },
+    "get_installed_apps": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "get_installed_appsArguments"
+    },
+    "get_task": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "taskName": {
+          "title": "Taskname",
+          "type": "string"
+        },
+        "waitTimeoutMs": {
+          "default": 0,
+          "title": "Waittimeoutms",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "taskName"
+      ],
+      "type": "object",
+      "title": "get_taskArguments"
+    },
+    "get_task_list": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "get_task_listArguments"
+    },
+    "grid_action": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "block_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Block Id"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "rows": {
+          "default": 4,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "cols": {
+          "default": 4,
+          "title": "Cols",
+          "type": "integer"
+        },
+        "maxWidth": {
+          "default": 1280,
+          "title": "Maxwidth",
+          "type": "integer"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "action"
+      ],
+      "type": "object",
+      "title": "grid_actionArguments"
+    },
+    "input_text": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "targetText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targettext"
+        },
+        "targetId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetid"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "text"
+      ],
+      "type": "object",
+      "title": "input_textArguments"
+    },
+    "kill_task": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "taskName": {
+          "title": "Taskname",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "taskName"
+      ],
+      "type": "object",
+      "title": "kill_taskArguments"
+    },
+    "list_devices": {
+      "properties": {},
+      "type": "object",
+      "title": "list_devicesArguments"
+    },
+    "open_app": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "packageName": {
+          "title": "Packagename",
+          "type": "string"
+        },
+        "wait": {
+          "default": true,
+          "title": "Wait",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "packageName"
+      ],
+      "type": "object",
+      "title": "open_appArguments"
+    },
+    "press_key": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password",
+        "key"
+      ],
+      "type": "object",
+      "title": "press_keyArguments"
+    },
+    "pull_file": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "remotePath": {
+          "title": "Remotepath",
+          "type": "string"
+        },
+        "asBase64": {
+          "default": false,
+          "title": "Asbase64",
+          "type": "boolean"
+        },
+        "maxBytes": {
+          "default": 1048576,
+          "title": "Maxbytes",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "remotePath"
+      ],
+      "type": "object",
+      "title": "pull_fileArguments"
+    },
+    "push_file": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "remotePath": {
+          "title": "Remotepath",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "isBase64": {
+          "default": false,
+          "title": "Isbase64",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "remotePath",
+        "content"
+      ],
+      "type": "object",
+      "title": "push_fileArguments"
+    },
+    "request_device_authorization": {
+      "properties": {
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "ttlSeconds": {
+          "default": 120,
+          "title": "Ttlseconds",
+          "type": "integer"
+        },
+        "retry": {
+          "default": false,
+          "title": "Retry",
+          "type": "boolean"
+        }
+      },
+      "type": "object",
+      "title": "request_device_authorizationArguments"
+    },
+    "run_task": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "taskName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taskname"
+        },
+        "useRoot": {
+          "default": false,
+          "title": "Useroot",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "command"
+      ],
+      "type": "object",
+      "title": "run_taskArguments"
+    },
+    "scroll_action": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "direction": {
+          "default": "up",
+          "title": "Direction",
+          "type": "string"
+        },
+        "targetText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targettext"
+        },
+        "targetDesc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetdesc"
+        },
+        "targetId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetid"
+        },
+        "targetClassName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetclassname"
+        },
+        "clickOnFound": {
+          "default": true,
+          "title": "Clickonfound",
+          "type": "boolean"
+        },
+        "clickMethod": {
+          "default": "auto",
+          "title": "Clickmethod",
+          "type": "string"
+        },
+        "collectContent": {
+          "default": false,
+          "title": "Collectcontent",
+          "type": "boolean"
+        },
+        "collectFilter": {
+          "default": "all",
+          "title": "Collectfilter",
+          "type": "string"
+        },
+        "containerBounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Containerbounds"
+        },
+        "timeoutSeconds": {
+          "default": 5.0,
+          "title": "Timeoutseconds",
+          "type": "number"
+        },
+        "distanceRatio": {
+          "default": 0.4,
+          "title": "Distanceratio",
+          "type": "number"
+        },
+        "durationMs": {
+          "default": 300,
+          "title": "Durationms",
+          "type": "integer"
+        },
+        "pauseMs": {
+          "default": 150,
+          "title": "Pausems",
+          "type": "integer"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "scroll_actionArguments"
+    },
+    "shell_command": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "useRoot": {
+          "default": false,
+          "title": "Useroot",
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "default": 10000,
+          "title": "Timeoutms",
+          "type": "integer"
+        },
+        "isBackground": {
+          "default": false,
+          "title": "Isbackground",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "command"
+      ],
+      "type": "object",
+      "title": "shell_commandArguments"
+    },
+    "show_prompt": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "message"
+      ],
+      "type": "object",
+      "title": "show_promptArguments"
+    },
+    "swipe_coordinates": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "startX": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startx"
+        },
+        "startY": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Starty"
+        },
+        "endX": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endx"
+        },
+        "endY": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endy"
+        },
+        "startText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Starttext"
+        },
+        "startId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startid"
+        },
+        "startBounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startbounds"
+        },
+        "endText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endtext"
+        },
+        "endId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endid"
+        },
+        "endBounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endbounds"
+        },
+        "durationMs": {
+          "default": 300,
+          "title": "Durationms",
+          "type": "integer"
+        },
+        "longPressMs": {
+          "default": 0,
+          "title": "Longpressms",
+          "type": "integer"
+        },
+        "pauseMs": {
+          "default": 100,
+          "title": "Pausems",
+          "type": "integer"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "swipe_coordinatesArguments"
+    },
+    "swipe_direction": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "direction": {
+          "default": "up",
+          "title": "Direction",
+          "type": "string"
+        },
+        "distanceRatio": {
+          "default": 0.5,
+          "title": "Distanceratio",
+          "type": "number"
+        },
+        "durationMs": {
+          "default": 300,
+          "title": "Durationms",
+          "type": "integer"
+        },
+        "longPressMs": {
+          "default": 0,
+          "title": "Longpressms",
+          "type": "integer"
+        },
+        "pauseMs": {
+          "default": 100,
+          "title": "Pausems",
+          "type": "integer"
+        },
+        "startText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Starttext"
+        },
+        "startId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startid"
+        },
+        "startBounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startbounds"
+        },
+        "endText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endtext"
+        },
+        "endId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endid"
+        },
+        "endBounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endbounds"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "swipe_directionArguments"
+    },
+    "take_screenshot": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "bounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bounds"
+        },
+        "scale": {
+          "default": 0.5,
+          "title": "Scale",
+          "type": "number"
+        },
+        "quality": {
+          "default": 80,
+          "title": "Quality",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "take_screenshotArguments"
+    },
+    "tap": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "desc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Desc"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "bounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bounds"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "targets": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targets"
+        },
+        "durationMs": {
+          "default": 60,
+          "title": "Durationms",
+          "type": "integer"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "tapArguments"
+    },
+    "type_into": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "bounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bounds"
+        },
+        "targetText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targettext"
+        },
+        "targetId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetid"
+        },
+        "clickFirst": {
+          "default": true,
+          "title": "Clickfirst",
+          "type": "boolean"
+        },
+        "diffParts": {
+          "default": "added,changed",
+          "title": "Diffparts",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "title": "Timeoutms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "password",
+        "text"
+      ],
+      "type": "object",
+      "title": "type_intoArguments"
+    },
+    "wait_for": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "className": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Classname"
+        },
+        "timeoutMs": {
+          "default": 6000,
+          "title": "Timeoutms",
+          "type": "integer"
+        },
+        "pollMs": {
+          "default": 500,
+          "title": "Pollms",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object",
+      "title": "wait_forArguments"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+* text=auto
+/README.md text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.kt text eol=lf
+*.kts text eol=lf
+*.json text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.webp binary
+*.png binary
+*.jpg binary

@@ -1,0 +1,4 @@
+mcp==2.2.0
+websockets==17.1
+uvicorn==0.53.0
+Pillow>=10.0.0

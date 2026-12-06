@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ControlMyPhone</string>
+    <string name="accessibility_service_label">ControlMyPhone 远程控制无障碍服务</string>
+    <string name="accessibility_service_description">允许 MCP 远程控制端获取屏幕结构节点并执行点击、滑动、按键等自动化操控动作。</string>
+
+    <string name="nav_title">ControlMyPhone 远程控制</string>
+    <string name="section_permissions">权限与服务状态</string>
+    <string name="section_server_config">服务器与连接设置</string>
+    <string name="section_device_info">设备连接信息</string>
+
+    <string name="perm_accessibility">无障碍服务 (必须开启)</string>
+    <string name="perm_accessibility_desc">用于提取界面节点树与执行点击/滑动/按键等系统操作</string>
+
+    <string name="perm_background_start">后台打开应用 / 链式启动权限</string>
+    <string name="perm_background_start_desc">用于支持 Agent 在后台或静默状态下直接打开并切换目标 App</string>
+
+    <string name="perm_notification">通知显示权限</string>
+    <string name="perm_notification_desc">用于前台保活服务在通知栏显示连接状态常驻提醒</string>
+
+    <string name="perm_overlay">悬浮窗 / 前台弹出权限</string>
+    <string name="perm_overlay_desc">用于向用户弹出前台全屏/悬浮提示</string>
+
+    <string name="perm_query_packages">应用列表获取权限</string>
+    <string name="perm_query_packages_desc">用于支持 MCP 打开指定包名的 App</string>
+
+    <string name="perm_battery_opt">忽略电池优化</string>
+    <string name="perm_battery_opt_desc">防止系统后台休眠中断 WebSocket 长连接</string>
+
+    <string name="label_server_url">服务器地址 (WebSocket URL)</string>
+    <string name="hint_server_url">wss://control.example.invalid/ws/device</string>
+
+    <string name="label_device_password">设备认证密码</string>
+    <string name="hint_device_password">输入或自动生成随机密码</string>
+
+    <string name="label_device_id">设备唯一ID (Device ID)</string>
+
+    <string name="btn_save_config">保存设置</string>
+    <string name="btn_regenerate_pwd">随机生成密码</string>
+    <string name="btn_connect">连接服务器</string>
+    <string name="btn_disconnect">断开连接</string>
+    <string name="btn_copy">复制</string>
+    <string name="btn_grant">去授权</string>
+
+    <string name="status_connected">已连接</string>
+    <string name="status_connecting">连接中...</string>
+    <string name="status_disconnected">已断开</string>
+
+    <string name="toast_copied">已复制到剪贴板</string>
+    <string name="toast_config_saved">配置已保存</string>
+    <string name="toast_service_started">前台控制服务已启动</string>
+    <string name="toast_service_stopped">前台控制服务已停止</string>
+</resources>

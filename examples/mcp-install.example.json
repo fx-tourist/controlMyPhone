@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "controlmyphone": {
+      "type": "http",
+      "url": "https://YOUR_SERVER_HOST/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+      }
+    }
+  }
+}
