@@ -79,6 +79,10 @@ class SoftKeyboardAndroidTest {
         AccessibilityService.SHOW_MODE_AUTO, service.softKeyboardController.showMode
     )
 
+    private fun assertHidden() = assertEquals(
+        AccessibilityService.SHOW_MODE_HIDDEN, service.softKeyboardController.showMode
+    )
+
     @Test
     fun absentKeyboardDoesNotAddAnimationWait() = runBlocking {
         assertFalse(service.isSoftKeyboardVisible())
@@ -147,6 +151,19 @@ class SoftKeyboardAndroidTest {
                 assertTrue("Skipped layout settling", SystemClock.uptimeMillis() - start >= 200)
                 val result = service.inputText("keyboard QA")
                 assertTrue(result.message, result.success)
+                delay(400)
+                assertFalse("Input into an already-focused editor reopened the keyboard", service.isSoftKeyboardVisible())
+                val root = service.windows.first {
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
+                }.root!!
+                try {
+                    root.refresh()
+                    val editor = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)!!
+                    try {
+                        editor.refresh()
+                        assertEquals("keyboard QA", editor.text?.toString())
+                    } finally { editor.recycle() }
+                } finally { root.recycle() }
             }
             assertAuto()
             if (!service.isSoftKeyboardVisible()) tapEditor()
@@ -161,9 +178,9 @@ class SoftKeyboardAndroidTest {
     @Test
     fun normalCompletionRestoresKeyboard() = runBlocking {
         service.withSoftKeyboardSuppressed {
-            assertAuto()
+            assertHidden()
             delay(50)
-            assertAuto()
+            assertHidden()
         }
         assertAuto()
     }
@@ -172,7 +189,7 @@ class SoftKeyboardAndroidTest {
     fun exceptionRestoresKeyboard() = runBlocking {
         try {
             service.withSoftKeyboardSuppressed {
-                assertAuto()
+                assertHidden()
                 throw IllegalStateException("test failure")
             }
         } catch (_: IllegalStateException) { }
@@ -189,13 +206,13 @@ class SoftKeyboardAndroidTest {
             }
         }
         entered.await()
-        assertAuto()
+        assertHidden()
         job.cancelAndJoin()
         assertAuto()
     }
 
     @Test
-    fun overlappingOperationsKeepKeyboardAvailable() = runBlocking {
+    fun overlappingOperationsKeepKeyboardSuppressedUntilLastRelease() = runBlocking {
         val entered = List(2) { CompletableDeferred<Unit>() }
         val finish = List(2) { CompletableDeferred<Unit>() }
         val jobs = List(2) { index ->
@@ -209,7 +226,7 @@ class SoftKeyboardAndroidTest {
         entered.forEach { it.await() }
         finish[0].complete(Unit)
         jobs[0].join()
-        assertAuto()
+        assertHidden()
         finish[1].complete(Unit)
         jobs[1].join()
         assertAuto()
@@ -231,7 +248,7 @@ class SoftKeyboardAndroidTest {
         service.withSoftKeyboardSuppressed {
             oldFinish.complete(Unit)
             old.join()
-            assertAuto()
+            assertHidden()
         }
         assertAuto()
     }

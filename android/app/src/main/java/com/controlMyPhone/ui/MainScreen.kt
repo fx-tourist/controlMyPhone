@@ -97,10 +97,14 @@ import com.controlMyPhone.ui.theme.WarningBg
 import com.controlMyPhone.ui.theme.WarningYellow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun MainScreen(
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    openSettingsRequested: Boolean = false,
+    onSettingsRequestConsumed: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -108,6 +112,13 @@ fun MainScreen(
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     var showSettingsDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openSettingsRequested) {
+        if (openSettingsRequested) {
+            showSettingsDialog = true
+            onSettingsRequestConsumed()
+        }
+    }
 
     if (showSettingsDialog) {
         SettingsDialog(
@@ -333,12 +344,13 @@ private fun SettingsDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 SettingRowItem(
-                    title = "隐藏 Agent 调用的悬浮窗提示",
-                    description = "隐藏 Agent 操作完成后的底部胶囊提示，保存后立即生效"
+                    title = "显示 Agent 调用提示",
+                    description = "显示 Agent 操作完成后的底部胶囊提示，默认开启"
                 ) {
                     Switch(
-                        checked = uiState.hideAgentPrompts,
-                        onCheckedChange = viewModel::toggleHideAgentPrompts,
+                        checked = uiState.showAgentPrompts,
+                        modifier = Modifier.semantics { contentDescription = "显示 Agent 调用提示" },
+                        onCheckedChange = viewModel::toggleShowAgentPrompts,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = PureWhite,
                             checkedTrackColor = PrimaryBlue,
@@ -347,6 +359,29 @@ private fun SettingsDialog(
                             uncheckedBorderColor = BorderLight
                         )
                     )
+                }
+
+                SettingRowItem(
+                    title = "连接后自动开启免打扰",
+                    description = if (uiState.autoDoNotDisturb && !uiState.isDoNotDisturbAccessGranted)
+                        "需要系统免打扰授权；授权前不会更改系统状态"
+                    else "连接成功后开启，断开时恢复；连接前已开启则保持原样，默认关闭"
+                ) {
+                    Switch(checked = uiState.autoDoNotDisturb,
+                        modifier = Modifier.semantics { contentDescription = "连接后自动开启免打扰" },
+                        onCheckedChange = viewModel::toggleAutoDoNotDisturb)
+                }
+                if (uiState.autoDoNotDisturb && !uiState.isDoNotDisturbAccessGranted) {
+                    TextButton(onClick = viewModel::openDoNotDisturbSettings) { Text("授权免打扰访问") }
+                }
+
+                SettingRowItem(
+                    title = "连接后保持屏幕唤醒",
+                    description = "连接、重连和等待授权期间保持亮屏，断开后恢复系统熄屏策略，默认开启"
+                ) {
+                    Switch(checked = uiState.keepScreenAwake,
+                        modifier = Modifier.semantics { contentDescription = "连接后保持屏幕唤醒" },
+                        onCheckedChange = viewModel::toggleKeepScreenAwake)
                 }
 
                 // 1. Agent 获取组件时显示绿框（默认开启）

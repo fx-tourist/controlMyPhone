@@ -29,6 +29,8 @@ $env:MCP_TOKEN = & .\.venv\Scripts\python.exe -c "import secrets; print(secrets.
 
 `.env.example` 只作为配置参考，服务端**不会自动读取 .env 文件**。请通过 shell、systemd 或容器配置注入环境变量。
 
+当前公开 15 个 MCP 工具，界面操作统一使用 run_sequence；单步操作也放入序列。参数和升级说明见 [服务端协议](../docs/server-protocol.md)。
+
 ## 接口
 
 | 用途 | 默认路径 | 认证 |
@@ -51,7 +53,7 @@ $env:MCP_TOKEN = & .\.venv\Scripts\python.exe -c "import secrets; print(secrets.
 | `PUBLIC_BASE_URL` | `https://control.example.invalid` | APK 元数据中的公开域名 |
 | `APP_RELEASE_DIR` | `server/releases/` | APK 和更新元数据目录 |
 | `CMD_TIMEOUT` / `SEND_TIMEOUT` | `30` / `10` | 指令和发送超时（秒） |
-| `MIN_APP_VERSION_CODE` | `33` | 最低客户端构建版本 |
+| `MIN_APP_VERSION_CODE` | `42`，不得低于 42 | 最低客户端构建版本 |
 
 相对路径按进程工作目录解析；上表的数据库和发布目录默认路径按脚本位置确定。建议从本目录启动。
 
@@ -68,7 +70,7 @@ PowerShell：
 
 ```powershell
 $env:MCP_TOKEN = "local-test-token"
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_device_auth.py -v
 ```
 
 `scripts/live_device_smoke.py` 是可选的真实部署检查，需要显式设置 `MCP_URL`、`MCP_TOKEN` 和设备操作密码 `DEVICE_KEY`。默认不连接任何线上服务，常规测试不会运行该脚本。

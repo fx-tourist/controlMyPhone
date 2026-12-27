@@ -17,6 +17,8 @@ import urllib.request
 import websockets
 import fake_device
 
+OPERATIONS = {"tap", "swipe_direction", "swipe_coordinates", "scroll_action", "input_text", "type_into",
+              "press_key", "open_app", "close_app", "wait_for", "show_prompt"}
 
 class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -36,6 +38,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         self.process = subprocess.Popen([sys.executable, str(Path(__file__).resolve().parents[1] / "server.py")],
                                         env=env, stdout=self.log_file, stderr=self.log_file)
         self.sockets, self.workers, self.sequence = [], [], 0
+        self.received_actions = []
         deadline = time.monotonic() + 15
         while True:
             try:
@@ -88,6 +91,11 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         return body["result"]
 
     async def tool(self, name, arguments, allow_error=False):
+        if name in OPERATIONS:
+            outer = {key: arguments[key] for key in ("password", "client_name") if key in arguments}
+            parameters = {key: value for key, value in arguments.items() if key not in outer}
+            return await self.tool("run_sequence", {**outer, "steps": [{"tool": name, "args": parameters}],
+                                   "diffMode": "none", "intervalMs": 0}, allow_error=allow_error)
         result = await self.rpc("tools/call", {"name": name, "arguments": arguments})
         if not allow_error:
             self.assertFalse(result.get("isError"), str(result)[:400])
@@ -95,7 +103,8 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def data(self, name, arguments):
         result = await self.tool(name, arguments)
-        return json.loads(next(part["text"] for part in result["content"] if part["type"] == "text"))
+        data = json.loads(next(part["text"] for part in result["content"] if part["type"] == "text"))
+        return data["steps"][0]["result"] if name in OPERATIONS else data
 
     async def phone(self, ws):
         async for raw in ws:
@@ -103,13 +112,28 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
             if message.get("type") != "command":
                 continue
             command_id, params = message["commandId"], message.get("params") or {}
+            self.received_actions.append(message["action"])
             await ws.send(json.dumps({"type": "ack", "commandId": command_id}))
             response = {"type": "response", "commandId": command_id, "success": True, "message": "ok"}
             try:
                 if params.get("password") != self.password:
                     raise fake_device.Reject("设备密码不匹配")
                 action = message["action"]
-                if action == "shell_command":
+                if action == "run_sequence":
+                    self.native_sequences = getattr(self, "native_sequences", 0) + 1
+                    replies = []
+                    for index, step in enumerate(params["steps"], 1):
+                        if index > 1 and params["steps"][index-2]["action"] != "wait" and step["action"] != "wait":
+                            await asyncio.sleep(params["intervalMs"]/1000)
+                        child_data = {}
+                        if step["action"] == "wait":
+                            await asyncio.sleep(step["params"]["durationMs"]/1000)
+                        else:
+                            child_data = fake_device.reply(step["action"], step["params"])
+                        replies.append({"step":index,"action":step["action"],"success":True,"elapsedMs":0,"data":child_data})
+                    response["data"] = {"ok":True,"completedSteps":len(replies),"totalSteps":len(replies),
+                                        "timedOut":False,"elapsedMs":0,"steps":replies}
+                elif action == "shell_command":
                     # Only test-owned commands on loopback, in a private temp dir.
                     process = await asyncio.create_subprocess_exec("/bin/sh", "-c", params["command"], cwd=self.root,
                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -127,8 +151,18 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
                                         "stdout": stdout.decode(), "stderr": stderr.decode(), "timedOut": timed_out}
                 elif action == "close_app":
                     response["message"] = "已成功强行关闭应用"
+                elif action == "input_text":
+                    self.input_count = getattr(self, "input_count", 0) + 1
+                    if getattr(self, "reject_input", False):
+                        raise fake_device.Reject("输入被策略拒绝")
+                    response["data"] = {**fake_device.reply(action, params), "actualText": params["text"]}
+                    if hasattr(self, "ui_input_node"):
+                        self.ui_input_node["text"] = params["text"]
                 elif action == "get_ui_tree" and hasattr(self, "ui_payload"):
-                    response["data"] = self.ui_payload
+                    if getattr(self, "input_count", 0) and getattr(self, "ui_after_mode", "") == "delay":
+                        await asyncio.sleep(.3)
+                    response["data"] = ({"root": {}} if getattr(self, "input_count", 0) and
+                        getattr(self, "ui_after_mode", "") == "empty" else self.ui_payload)
                 else:
                     response["data"] = fake_device.reply(action, params)
             except fake_device.Reject as exc:
@@ -143,7 +177,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         ws = await websockets.connect(self.ws_url)
         self.sockets.append(ws)
         await ws.send(json.dumps({"type": "auth", "deviceId": device_id, "clientName": client_name,
-            "appVersionCode": 33, "appVersionName": "2.1.33-test", "deviceToken": token,
+            "appVersionCode": 42, "appVersionName": "2.1.42-test", "deviceToken": token,
             "pairingCode": code["pairingCode"], "password": self.password}))
         response = json.loads(await ws.recv())
         self.assertTrue(response["success"])
@@ -161,6 +195,9 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         actual = {tool["name"]: tool["inputSchema"] for tool in result["tools"]}
         expected = json.loads((Path(__file__).resolve().parents[1] / "tool_contract.json").read_text())["tools"]
         self.assertEqual(actual, expected)
+        self.assertEqual(len(actual), 15)
+        mapping = actual["run_sequence"]["properties"]["steps"]["items"]["discriminator"]["mapping"]
+        self.assertEqual(set(mapping), OPERATIONS | {"grid_action", "take_screenshot", "wait"})
         self.assertFalse({"get_ui_tree", "find_node", "click_node", "create_pairing_code"} & actual.keys())
         self.assertNotIn("device_id", json.dumps(actual))
         self.assertIn("client_name", actual["shell_command"]["properties"])
@@ -186,7 +223,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("版本过低", str(result))
         device_id, _ = await self.pair()
         for extra, expected in [({}, "DEVICE_TOKEN_REQUIRED"), ({"deviceToken": "0" * 64}, "DEVICE_TOKEN_INVALID")]:
-            response = await self.rejected_auth({"deviceId": device_id, "clientName": "冒用者", "appVersionCode": 33, **extra})
+            response = await self.rejected_auth({"deviceId": device_id, "clientName": "冒用者", "appVersionCode": 42, **extra})
             self.assertEqual(response["reasonCode"], expected)
         await self.rejected_auth({"deviceId": device_id})
         real = next(item for item in await self.data("list_devices", {}) if item["clientName"] == "测试手机")
@@ -223,6 +260,72 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         third = await self.data("diff_tree", args)
         self.assertTrue(third["diff"]["noChange"])
 
+    async def test_type_into_completed_input_and_failed_verification_over_real_mcp(self):
+        await self.pair()
+        args = {"password": self.password, "client_name": "测试手机", "clickFirst": False}
+        self.ui_input_node = {"className": "EditText", "editable": True, "text": "", "bounds": "[0,0][100,100]"}
+        self.ui_payload = {"packageName": "test.input", "root": self.ui_input_node}
+        first = await self.data("type_into", {**args, "text": "完整文本🙂", "timeoutMs": 1000})
+        self.assertTrue(first["verified"])
+        self.assertEqual(first["verification"]["status"], "completed")
+        self.assertEqual(first["data"]["actualText"], "完整文本🙂")
+        self.assertNotIn(self.password, json.dumps(first))
+        self.assertNotIn("diff", first)  # sequence none owns diff placement
+        for mode in ("empty", "delay"):
+            self.input_count = 0
+            self.ui_after_mode = mode
+            start = time.monotonic()
+            result = await self.data("type_into", {**args, "text": "已输入" + mode, "timeoutMs": 60})
+            self.assertLess(time.monotonic() - start, .6)
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["inputCompleted"])
+            self.assertEqual(result["data"]["actualText"], "已输入" + mode)
+            self.assertEqual(result["verification"]["stage"], "read_tree")
+            self.assertEqual(self.input_count, 1)
+            self.assertIn("勿自动重复输入", result["hint"])
+            if mode == "delay":
+                self.assertTrue(result["verification"]["timedOut"])
+                await asyncio.sleep(.35)  # fake phone finishes its late reply
+        self.ui_after_mode, self.reject_input, self.input_count = "", True, 0
+        refused = await self.tool("type_into", {**args, "text": "不应写入"}, allow_error=True)
+        self.assertFalse(refused.get("isError", False))
+        self.assertFalse(json.loads(refused["content"][0]["text"])["steps"][0]["success"])
+        self.assertIn("输入阶段", str(refused))
+        self.assertIn("输入被策略拒绝", str(refused))
+        self.assertNotIn(self.password, str(refused))
+        self.assertEqual(self.input_count, 1)
+
+    async def test_type_into_target_verification_has_three_states_for_webviews_and_multiple_editors(self):
+        await self.pair()
+        args = {"password": self.password, "client_name": "测试手机", "clickFirst": False,
+                "text": "完整文本", "timeoutMs": 300}
+
+        def editor(identity, value, top=0):
+            return {"className": "EditText", "id": identity, "editable": True,
+                    "bounds": f"[0,{top}][200,{top+80}]", "text": value}
+
+        missing_text = editor("intended", "")
+        del missing_text["text"]
+        cases = [
+            ([editor("intended", "完整文本")], {"targetId": "intended"}, True, "completed"),
+            ([editor("intended", "不匹配"), editor("other", "完整文本", 100)], {"targetId": "intended"}, False, "completed"),
+            ([], {}, None, "unavailable"),
+            ([missing_text], {"targetId": "intended"}, None, "unavailable"),
+            ([editor("first", "不匹配"), editor("second", "完整文本", 100)], {}, None, "unavailable"),
+        ]
+        for nodes, target, verified, status in cases:
+            self.input_count = 0
+            self.ui_payload = {"packageName": "test.webview", "root": {
+                "className": "WebView", "bounds": "[0,0][200,200]", "children": nodes}}
+            result = await self.data("type_into", {**args, **target})
+            self.assertTrue(result["inputCompleted"])
+            self.assertEqual(result["data"]["actualText"], "完整文本")
+            self.assertIs(result["verified"], verified)
+            self.assertEqual(result["verification"]["status"], status)
+            self.assertEqual(self.input_count, 1)
+            if verified is True:
+                self.assertNotIn("hint", result)
+
     async def test_current_ui_shell_and_task_tools(self):
         device_id, _ = await self.pair()
         args = {"password": self.password, "client_name": "测试手机"}
@@ -243,7 +346,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
             ("show_prompt", {"message": "联调测试"}), ("get_installed_apps", {})]
         for name, parameters in calls:
             await self.tool(name, {**args, **parameters})
-        for name, extra in [("take_screenshot", {}), ("grid_action", {"action": "show"})]:
+        for name, extra in [("take_screenshot", {}), ("grid_action", {"action": "preview"})]:
             result = await self.tool(name, {**args, **extra})
             self.assertTrue(any(part["type"] == "image" for part in result["content"]))
         self.assertEqual((await self.data("shell_command", {**args, "command": "printf '你好'"}))["stdout"], "你好")
@@ -253,6 +356,67 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         await self.data("run_task", {**args, "command": "echo job", "taskName": "kill-job"})
         await self.data("kill_task", {**args, "taskName": "kill-job"})
         self.assertTrue((await self.tool("shell_command", {**args, "password": "wrong", "command": "echo denied"}, allow_error=True))["isError"])
+
+    async def test_sequence_native_images_validation_and_removed_endpoints(self):
+        await self.pair()
+        args = {"password":self.password,"client_name":"测试手机"}
+        result = await self.tool("run_sequence", {**args,"diffMode":"none","intervalMs":0,"steps":[
+            {"tool":"tap","args":{"x":10,"y":20}}, {"tool":"press_key","args":{"key":"back"}},
+            {"tool":"take_screenshot","args":{"scale":.25}}]})
+        data=json.loads(result["content"][0]["text"])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["completedSteps"],3)
+        self.assertEqual(self.native_sequences,1)
+        self.assertTrue(any(x["type"]=="image" for x in result["content"]))
+        before=len(self.received_actions)
+        body={"jsonrpc":"2.0","id":987,"method":"tools/call","params":{"name":"run_sequence","arguments":{
+            **args,"steps":[{"tool":"tap","args":{"x":1,"y":2}},{"tool":"tap","args":{"x":"bad","y":2}}]}}}
+        _, invalid=await self.http("/mcp",body)
+        self.assertTrue("error" in invalid or invalid["result"].get("isError"))
+        self.assertEqual(len(self.received_actions),before)
+
+        for name in sorted(OPERATIONS):
+            body["params"]={"name":name,"arguments":{**args,"text":"x","key":"back","x":1,"y":2}}
+            _, old=await self.http("/mcp",body)
+            self.assertTrue("error" in old or old["result"].get("isError"),name)
+        for action in ("tap","click"):
+            body["params"]={"name":"grid_action","arguments":{**args,"action":action,"block_id":1}}
+            _, old=await self.http("/mcp",body)
+            self.assertTrue("error" in old or old["result"].get("isError"))
+        self.assertEqual(len(self.received_actions),before)
+
+    async def test_sequence_keeps_prompt_and_grid_steps(self):
+        await self.pair()
+        result = await self.tool("run_sequence", {"password": self.password, "client_name": "测试手机",
+            "intervalMs": 0, "diffMode": "none", "steps": [
+                {"tool": "show_prompt", "args": {"message": "提示测试"}},
+                {"tool": "grid_action", "args": {"action": "tap", "block_id": 1}},
+                {"tool": "grid_action", "args": {"action": "preview"}}]})
+        data = json.loads(result["content"][0]["text"])
+        self.assertTrue(data["ok"], data)
+        self.assertEqual(data["completedSteps"], 3)
+        self.assertIn("show_prompt", self.received_actions)
+        self.assertIn("swipe_coordinates", self.received_actions)
+        self.assertTrue(any(c["type"] == "image" for c in result["content"]))
+
+    async def test_minimum_42_rejects_41_before_identity_and_keeps_bound_token(self):
+        old=await self.rejected_auth({"deviceId":"old41","clientName":"旧41","appVersionCode":41,"deviceToken":"invalid"})
+        self.assertEqual(old["reasonCode"],"APP_VERSION_TOO_OLD")
+        self.assertEqual(old["requiredAppVersionCode"],42)
+        result=await self.tool("run_sequence",{"password":self.password,"client_name":"旧41",
+            "steps":[{"tool":"tap","args":{"x":1,"y":2}}]},allow_error=True)
+        self.assertTrue(result["isError"])
+        self.assertIn("https://control.example.invalid/",str(result))
+        device_id,token=await self.pair()
+        ws=await websockets.connect(self.ws_url)
+        self.sockets.append(ws)
+        await ws.send(json.dumps({"type":"auth","deviceId":device_id,"clientName":"测试手机",
+            "deviceToken":token,"appVersionCode":42}))
+        auth=json.loads(await ws.recv())
+        self.assertTrue(auth["success"])
+        self.assertTrue(auth["identityVerified"])
+        self.workers.append(asyncio.create_task(self.phone(ws)))
+        self.assertIn("com.tencent.mm",str(await self.data("get_installed_apps",{"password":self.password,"client_name":"测试手机"})))
 
     async def test_shell_nonzero_and_timeout_keep_partial_output(self):
         device_id, _ = await self.pair()
@@ -277,7 +441,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(.05)
         token = secrets.token_hex(32)
         rejected = await self.rejected_auth({"deviceId": canonical_device_id(token), "deviceToken": token,
-                                             "clientName": "测试手机", "appVersionCode": 35})
+                                             "clientName": "测试手机", "appVersionCode": 42})
         self.assertEqual(rejected["reasonCode"], "CLIENT_NAME_TAKEN")
         result = await self.tool("shell_command", {"client_name": "测试手机", "password": self.password,
                                                    "command": "printf secret"}, allow_error=True)
@@ -300,11 +464,11 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         device_id = canonical_device_id(token)
         self.secret_values.append(token)
         fake_token = secrets.token_hex(32)
-        rejected = await self.rejected_auth({"deviceId": device_id, "deviceToken": fake_token, "appVersionCode": 34})
+        rejected = await self.rejected_auth({"deviceId": device_id, "deviceToken": fake_token, "appVersionCode": 42})
         self.assertEqual(rejected["reasonCode"], "DEVICE_ID_MIGRATION_REQUIRED")
         ws = await websockets.connect(self.ws_url)
         self.sockets.append(ws)
-        await ws.send(json.dumps({"type": "auth", "deviceId": device_id, "clientName": "授权测试手机", "deviceToken": token, "appVersionCode": 34}))
+        await ws.send(json.dumps({"type": "auth", "deviceId": device_id, "clientName": "授权测试手机", "deviceToken": token, "appVersionCode": 42}))
         self.assertEqual(json.loads(await ws.recv())["type"], "authorization_pending")
         waiting = await self.data("list_devices", {})
         self.assertTrue(waiting[0]["authorizationPending"])
@@ -329,7 +493,7 @@ class CurrentMCPTests(unittest.IsolatedAsyncioTestCase):
         await self.data("get_installed_apps", args)
         reconnect = await websockets.connect(self.ws_url)
         self.sockets.append(reconnect)
-        await reconnect.send(json.dumps({"type": "auth", "deviceId": device_id, "clientName": "授权测试手机", "deviceToken": token, "appVersionCode": 34}))
+        await reconnect.send(json.dumps({"type": "auth", "deviceId": device_id, "clientName": "授权测试手机", "deviceToken": token, "appVersionCode": 42}))
         self.assertTrue(json.loads(await reconnect.recv())["identityVerified"])
 
     @unittest.skipIf(os.name == "nt", "POSIX integration runs on Linux staging")

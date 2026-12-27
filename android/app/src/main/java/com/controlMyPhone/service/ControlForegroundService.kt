@@ -15,12 +15,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.controlMyPhone.ControlMyPhoneApp
 import com.controlMyPhone.MainActivity
 import com.controlMyPhone.R
 import com.controlMyPhone.accessibility.ControlAccessibilityService
 import com.controlMyPhone.data.AppLogger
 import com.controlMyPhone.data.AppPreferences
+import com.controlMyPhone.data.ConnectionPreferences
 import com.controlMyPhone.data.LogLevel
 import com.controlMyPhone.network.ConnectionState
 import com.controlMyPhone.network.WebSocketClientManager
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 
 class ControlForegroundService : Service() {
 
@@ -83,6 +86,8 @@ class ControlForegroundService : Service() {
 
     private var screenReceiver: BroadcastReceiver? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var connectionPreferences = ConnectionPreferences()
+    private val dndManager get() = (application as ControlMyPhoneApp).connectionDndManager
 
     inner class LocalBinder : Binder() {
         fun getService(): ControlForegroundService = this@ControlForegroundService
@@ -99,35 +104,34 @@ class ControlForegroundService : Service() {
         // 监听熄屏广播：根据用户配置决定熄屏时是快速断开还是保持后台连接
         registerScreenOffReceiver()
 
-        // 监听连接状态：【已连接】和【连接中/重连中】均保持全局阻断熄屏，仅在完全【未连接/终止】状态放开熄屏
+        // Connection options apply immediately, including changes while already connected.
         serviceScope.launch {
-            clientManager.connectionState.collect { state ->
+            combine(clientManager.connectionState, appPreferences.connectionPreferencesFlow) { state, options ->
+                state to options
+            }.collect { (state, options) ->
+                connectionPreferences = options
+                applyConnectionPreferences(state)
                 if (state != ConnectionState.CONNECTED) {
                     ControlAccessibilityService.instance?.restoreSoftKeyboard()
                 }
                 val (title, content) = when (state) {
                     ConnectionState.CONNECTED -> {
-                        acquireScreenWakeLock() // 已连接：持续维持阻断熄屏
-                        "MCP 远程控制服务" to "已连接，设备正受 Agent 操控（已阻断熄屏，按电源键可快速断开）"
+                        "MCP 远程控制服务" to if (options.keepScreenAwake)
+                            "已连接，设备正受 Agent 操控（已保持亮屏）" else "已连接，设备正受 Agent 操控"
                     }
                     ConnectionState.CONNECTING -> {
-                        acquireScreenWakeLock() // 连接或重连期间请求维持亮屏状态
                         "MCP 远程控制服务" to "正在尝试连接服务器..."
                     }
                     ConnectionState.WAITING_AUTHORIZATION -> {
-                        acquireScreenWakeLock()
                         "等待首次授权" to "让 Agent 发起连接请求，在 App 核对校验码后允许"
                     }
                     ConnectionState.DISCONNECTED -> {
-                        releaseScreenWakeLock() // 手动停止 / 断开连接：释放亮屏，恢复系统正常熄屏
                         "MCP 远程控制服务" to "连接已断开"
                     }
                     ConnectionState.AUTH_FAILED -> {
-                        releaseScreenWakeLock() // 鉴权失败：释放亮屏
                         "MCP 远程控制服务" to "设备认证失败，请检查密码"
                     }
                     ConnectionState.ERROR -> {
-                        releaseScreenWakeLock() // 重连 3 次全部失败停止：释放亮屏
                         "MCP 远程控制服务" to "重连已终止，请手动重新连接"
                     }
                 }
@@ -140,6 +144,15 @@ class ControlForegroundService : Service() {
                 if (request == null) manager.cancel(AUTH_NOTIFICATION_ID) else showAuthorizationNotification(request)
             }
         }
+    }
+
+    private fun applyConnectionPreferences(state: ConnectionState) {
+        val active = state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING ||
+            state == ConnectionState.WAITING_AUTHORIZATION
+        if (active && connectionPreferences.keepScreenAwake) acquireScreenWakeLock()
+        else releaseScreenWakeLock()
+        // DND starts only after successful authentication, and releases even during reconnect.
+        dndManager.update(state == ConnectionState.CONNECTED, connectionPreferences.autoDoNotDisturb)
     }
 
     private fun acquireScreenWakeLock() {
@@ -180,6 +193,10 @@ class ControlForegroundService : Service() {
         if (screenReceiver != null) return
         screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED) {
+                    applyConnectionPreferences(clientManager.connectionState.value)
+                    return
+                }
                 if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                     serviceScope.launch {
                         val config = appPreferences.ensureInitialized()
@@ -196,7 +213,8 @@ class ControlForegroundService : Service() {
             }
         }
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-        registerReceiver(screenReceiver, filter)
+        filter.addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -213,6 +231,7 @@ class ControlForegroundService : Service() {
             ACTION_STOP -> {
                 clientManager.disconnect()
                 releaseScreenWakeLock()
+                dndManager.restorePreviousSession()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -239,6 +258,7 @@ class ControlForegroundService : Service() {
         }
         screenReceiver = null
         releaseScreenWakeLock()
+        dndManager.restorePreviousSession()
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(AUTH_NOTIFICATION_ID)
         clientManager.disconnect()
         serviceScope.cancel()

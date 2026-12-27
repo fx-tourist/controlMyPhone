@@ -3,6 +3,7 @@ package com.controlMyPhone
 import android.app.Application
 import com.controlMyPhone.data.AppPreferences
 import com.controlMyPhone.ui.overlay.AgentPromptOverlayManager
+import com.controlMyPhone.service.ConnectionDndManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,14 +15,18 @@ class ControlMyPhoneApp : Application() {
 
     lateinit var appPreferences: AppPreferences
         private set
+    lateinit var connectionDndManager: ConnectionDndManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
         appPreferences = AppPreferences(this)
+        connectionDndManager = ConnectionDndManager(this)
+        connectionDndManager.restorePreviousSession()
         com.controlMyPhone.network.ShellRunner.backgroundLogDirectory = filesDir
         applicationScope.launch {
-            appPreferences.hideAgentPromptsFlow.collect { hidden ->
-                AgentPromptOverlayManager.setHidden(this@ControlMyPhoneApp, hidden)
+            appPreferences.showAgentPromptsFlow.collect { enabled ->
+                AgentPromptOverlayManager.setEnabled(this@ControlMyPhoneApp, enabled)
             }
         }
     }

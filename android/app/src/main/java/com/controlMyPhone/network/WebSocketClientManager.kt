@@ -2,6 +2,7 @@ package com.controlMyPhone.network
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import com.controlMyPhone.BuildConfig
 import com.controlMyPhone.ControlMyPhoneApp
@@ -14,9 +15,11 @@ import com.controlMyPhone.model.CommandActions
 import com.controlMyPhone.model.AuthorizationRequest
 import com.controlMyPhone.model.DeviceIdentity
 import com.controlMyPhone.model.ServerMessage
+import com.controlMyPhone.util.getBoolean
 import com.controlMyPhone.util.getString
 import com.controlMyPhone.util.getLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,13 +32,11 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 enum class ConnectionState {
@@ -55,7 +56,7 @@ class WebSocketClientManager(
         private const val TAG = "WebSocketClientManager"
         private const val MAX_RECONNECT_ATTEMPTS = 3 // 默认最大自动重连次数
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 5000L // 每轮连接5秒超时判断
-        private const val HEARTBEAT_INTERVAL_MS = 5000L // 5秒应用级与协议级心跳间隔
+        private const val HEARTBEAT_INTERVAL_MS = 5000L // 5秒应用级心跳间隔
         private const val COMMAND_WATCHDOG_TIMEOUT_MS = 20000L // 20秒单条指令看门狗硬超时
 
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
@@ -64,6 +65,9 @@ class WebSocketClientManager(
     private val executor = CommandExecutor(context)
     private var webSocket: WebSocket? = null
     private var heartbeatJob: Job? = null
+    private val heartbeatLock = Any()
+    private val heartbeatPolicy = ControlHeartbeatPolicy()
+    @Volatile private var heartbeatFailureMessage: String? = null
     private var inactivityJob: Job? = null
     private var reconnectJob: Job? = null
     private var connectTimeoutJob: Job? = null
@@ -92,11 +96,7 @@ class WebSocketClientManager(
     private val _lastErrorMessage = MutableStateFlow<String?>(null)
     val lastErrorMessage: StateFlow<String?> = _lastErrorMessage.asStateFlow()
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(5, TimeUnit.SECONDS) // 按设定间隔发送协议级心跳；连接失败时进入重连流程
-        .build()
+    private val okHttpClient = createControlWebSocketClient()
 
     fun connect(config: AppConfig) {
         currentConfig = config
@@ -112,6 +112,7 @@ class WebSocketClientManager(
             disconnectInternal(resetManualFlag = false)
         }
         val generation = connectionGeneration.incrementAndGet()
+        heartbeatFailureMessage = null
 
         val url = config.serverUrl.trim()
         if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
@@ -162,10 +163,9 @@ class WebSocketClientManager(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (generation != connectionGeneration.get()) return
-                Log.d(TAG, "Received WS message: $text")
                 // 按 Socket 收包顺序处理握手与 ACK，避免服务端紧接着关闭连接时丢失拒绝原因。
                 // 耗时命令仍由 handleIncomingMessage 内部的 IO 协程执行。
-                handleIncomingMessage(text)
+                handleIncomingMessage(text, generation)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -195,7 +195,8 @@ class WebSocketClientManager(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (!connectionGeneration.compareAndSet(generation, generation + 1)) return
                 clearAuthorizationRequest()
-                Log.e(TAG, "WebSocket failure: ${t.localizedMessage}", t)
+                val failureMessage = heartbeatFailureMessage ?: t.localizedMessage ?: "网络连接异常"
+                Log.e(TAG, "WebSocket failure: $failureMessage; queuedBytes=${webSocket.queueSize()}", t)
                 connectTimeoutJob?.cancel()
                 connectTimeoutJob = null
                 stopHeartbeat()
@@ -204,13 +205,7 @@ class WebSocketClientManager(
                 ControlAccessibilityService.instance?.restoreSoftKeyboard()
 
                 if (_connectionState.value != ConnectionState.AUTH_FAILED && !isManualDisconnect) {
-                    val rawMsg = t.localizedMessage ?: "网络连接异常"
-                    val readableMsg = if (rawMsg.contains("didn't receive pong", ignoreCase = true)) {
-                        "心跳响应超时 (5秒)"
-                    } else {
-                        rawMsg
-                    }
-                    handleReconnectOrFinish(readableMsg)
+                    handleReconnectOrFinish(failureMessage)
                 }
             }
         })
@@ -280,10 +275,13 @@ class WebSocketClientManager(
         sendText(ackObj.toString())
     }
 
-    private fun handleIncomingMessage(text: String) {
+    private fun handleIncomingMessage(text: String, generation: Long) {
         runCatching {
             val message = json.decodeFromString<ServerMessage>(text)
             when (message.type) {
+                "pong" -> synchronized(heartbeatLock) {
+                    heartbeatPolicy.pongReceived(SystemClock.elapsedRealtime())
+                }
                 "auth_response" -> {
                     connectTimeoutJob?.cancel()
                     connectTimeoutJob = null
@@ -407,7 +405,7 @@ class WebSocketClientManager(
 
                     // 3. 校验指令自带密码与手机本地设置的设备密码是否完全一致
                     if (cmdPassword != currentConfig?.devicePassword) {
-                        Log.w(TAG, "Rejecting command '$actionName' due to password mismatch: received '$cmdPassword'")
+                        Log.w(TAG, "Rejecting command '$actionName' due to password mismatch")
                         AppLogger.log(LogLevel.ERROR, "指令被拒 (密码错误)", "指令 $actionName 携带的密码不符，已强制拦截")
                         val rejectResp = CommandResponse(
                             commandId = cmdId,
@@ -421,35 +419,39 @@ class WebSocketClientManager(
                     // 有合法指令交互，更新最新活跃时间戳
                     updateActivityTimestamp()
 
-                    AppLogger.log(LogLevel.COMMAND, "收到指令: $actionName", "ID: $cmdId, 参数: ${message.params}")
+                    AppLogger.log(LogLevel.COMMAND, "收到指令: $actionName", "ID: $cmdId")
 
-                    val watchdogMs = if (actionName == CommandActions.SHELL_COMMAND) {
-                        ShellRunner.effectiveTimeoutMs(message.params.getLong("timeoutMs", 10_000L)) + 5_000L
-                    } else COMMAND_WATCHDOG_TIMEOUT_MS
-                    val cmdJob = scope.launch(Dispatchers.IO) {
-                        try {
-                            val response: CommandResponse = withTimeoutOrNull(watchdogMs) {
-                                executor.executeCommand(message)
-                            } ?: CommandResponse(
-                                commandId = cmdId,
-                                success = false,
-                                message = "Command execution timed out on device (watchdog ${watchdogMs}ms limit reached)"
-                            )
+                    val watchdogMs = when (actionName) {
+                        CommandActions.SHELL_COMMAND ->
+                            ShellRunner.effectiveTimeoutMs(message.params.getLong("timeoutMs", 10_000L)) + 5_000L
+                        CommandActions.RUN_SEQUENCE -> CommandSequence.MAX_TIMEOUT_MS + 5_000L
+                        else -> COMMAND_WATCHDOG_TIMEOUT_MS
+                    }
+                    val cmdJob = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                        if (generation != connectionGeneration.get()) return@launch
+                        val response: CommandResponse = withTimeoutOrNull(watchdogMs) {
+                            executor.executeCommand(message)
+                        } ?: CommandResponse(
+                            commandId = cmdId,
+                            success = false,
+                            message = "Command execution timed out on device (watchdog ${watchdogMs}ms limit reached)"
+                        )
 
-                            sendResponse(response)
+                        if (generation != connectionGeneration.get()) return@launch
+                        sendResponse(response)
 
-                            if (response.success) {
-                                AppLogger.log(LogLevel.SUCCESS, "指令执行成功: $actionName", response.message)
-                            } else {
-                                AppLogger.log(LogLevel.ERROR, "指令执行失败: $actionName", response.message)
-                            }
-                        } finally {
-                            inFlightCommands.remove(cmdId)
+                        if (response.success && (actionName != CommandActions.RUN_SEQUENCE ||
+                            response.data.getBoolean("ok", false))) {
+                            AppLogger.log(LogLevel.SUCCESS, "指令执行成功: $actionName", response.message)
+                        } else {
+                            AppLogger.log(LogLevel.ERROR, "指令执行失败: $actionName", response.message)
                         }
                     }
-
-                    if (cmdId.isNotBlank()) {
-                        inFlightCommands[cmdId] = cmdJob
+                    if (inFlightCommands.putIfAbsent(cmdId, cmdJob) == null) {
+                        cmdJob.invokeOnCompletion { inFlightCommands.remove(cmdId, cmdJob) }
+                        cmdJob.start()
+                    } else {
+                        cmdJob.cancel()
                     }
                 }
 
@@ -492,7 +494,26 @@ class WebSocketClientManager(
             if (!response.message.isNullOrBlank()) put("message", response.message)
             response.data?.let { put("data", it) }
         }
-        sendText(responseObj.toString())
+        val text = responseObj.toString()
+        val socket = webSocket ?: return
+        val started = SystemClock.elapsedRealtime()
+        val bulk = response.data?.containsKey("image") == true || text.length >= 65536
+        val accepted = synchronized(heartbeatLock) {
+            socket.send(text).also { sent ->
+                if (sent && bulk) {
+                    heartbeatPolicy.largeMessageQueued(started)
+                    queueHeartbeatProbe(socket, started)
+                }
+            }
+        }
+        if (text.length >= 65536) {
+            Log.i(TAG, "Response queued: command=${response.commandId}, chars=${text.length}, accepted=$accepted, queuedBytes=${socket.queueSize()}")
+            if (BuildConfig.DEBUG && accepted) scope.launch(Dispatchers.IO) {
+                while (this@WebSocketClientManager.webSocket === socket && socket.queueSize() > 0 &&
+                    SystemClock.elapsedRealtime() - started < 60000) delay(250)
+                Log.i(TAG, "Response queue checked: command=${response.commandId}, elapsedMs=${SystemClock.elapsedRealtime() - started}, queuedBytes=${socket.queueSize()}")
+            }
+        }
     }
 
     private fun sendText(text: String) {
@@ -500,25 +521,48 @@ class WebSocketClientManager(
     }
 
     private fun startHeartbeat() {
+        // Pending authorization -> authenticated is the same socket. Preserve ping/pong FIFO.
+        if (heartbeatJob?.isActive == true) return
         stopHeartbeat()
+        val socket = webSocket ?: return
+        val generation = connectionGeneration.get()
+        synchronized(heartbeatLock) { heartbeatPolicy.reset(SystemClock.elapsedRealtime()) }
         heartbeatJob = scope.launch(Dispatchers.IO) {
             while (true) {
                 delay(HEARTBEAT_INTERVAL_MS) // 5 秒发送应用级 ping 报文
-                val config = currentConfig ?: break
+                if (generation != connectionGeneration.get() || socket !== webSocket) return@launch
+                if (currentConfig == null) break
                 if (_connectionState.value in setOf(ConnectionState.CONNECTED, ConnectionState.WAITING_AUTHORIZATION)) {
-                    val pingObj = buildJsonObject {
-                        put("type", "ping")
-                        put("deviceId", config.deviceId)
+                    val failure = synchronized(heartbeatLock) {
+                        val now = SystemClock.elapsedRealtime()
+                        heartbeatPolicy.failure(now).also { reason ->
+                            if (reason == null) queueHeartbeatProbe(socket, now)
+                        }
                     }
-                    sendText(pingObj.toString())
+                    if (failure != null) {
+                        heartbeatFailureMessage = when (failure) {
+                            ControlHeartbeatPolicy.Failure.PONG_TIMEOUT -> "心跳响应超时（${heartbeatPolicy.replyTimeoutMs / 1000}秒）"
+                            ControlHeartbeatPolicy.Failure.TRANSFER_TIMEOUT -> "图片或大数据回传超时（${heartbeatPolicy.transferTimeoutMs / 1000}秒），请降低截图质量或检查网络"
+                        }
+                        socket.cancel()
+                        return@launch
+                    }
                 }
             }
         }
     }
 
+    /** Caller holds heartbeatLock so the probe is ordered after the image it acknowledges. */
+    private fun queueHeartbeatProbe(socket: WebSocket, now: Long) {
+        val config = currentConfig ?: return
+        val ping = buildJsonObject { put("type", "ping"); put("deviceId", config.deviceId) }
+        if (socket.send(ping.toString())) heartbeatPolicy.pingQueued(now)
+    }
+
     private fun stopHeartbeat() {
         heartbeatJob?.cancel()
         heartbeatJob = null
+        synchronized(heartbeatLock) { heartbeatPolicy.reset(SystemClock.elapsedRealtime()) }
     }
 
     private fun startInactivityMonitor() {

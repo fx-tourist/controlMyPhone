@@ -2,6 +2,7 @@ package com.controlMyPhone.ui
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,7 +53,10 @@ data class MainUiState(
     val isClientNameSaved: Boolean = false,
     val keepConnectedOnScreenOff: Boolean = false,
     val showBoundsHighlight: Boolean = true,
-    val hideAgentPrompts: Boolean = false,
+    val showAgentPrompts: Boolean = true,
+    val autoDoNotDisturb: Boolean = false,
+    val keepScreenAwake: Boolean = true,
+    val isDoNotDisturbAccessGranted: Boolean = false,
     val inactivityTimeoutMinutes: Int = 5,
     val maxReconnectAttempts: Int = 3,
     val isAccessibilityGranted: Boolean = false,
@@ -109,7 +113,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 clientName = config.clientName,
                 keepConnectedOnScreenOff = config.keepConnectedOnScreenOff,
                 showBoundsHighlight = config.showBoundsHighlight,
-                hideAgentPrompts = config.hideAgentPrompts,
+                showAgentPrompts = config.showAgentPrompts,
+                autoDoNotDisturb = config.autoDoNotDisturb,
+                keepScreenAwake = config.keepScreenAwake,
                 inactivityTimeoutMinutes = config.inactivityTimeoutMinutes,
                 maxReconnectAttempts = config.maxReconnectAttempts
             )
@@ -197,11 +203,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleHideAgentPrompts(hidden: Boolean) {
+    fun toggleShowAgentPrompts(enabled: Boolean) {
         viewModelScope.launch {
-            appPreferences.saveHideAgentPrompts(hidden)
-            AgentPromptOverlayManager.setHidden(getApplication(), hidden)
-            _uiState.value = _uiState.value.copy(hideAgentPrompts = hidden)
+            appPreferences.saveShowAgentPrompts(enabled)
+            AgentPromptOverlayManager.setEnabled(getApplication(), enabled)
+            _uiState.value = _uiState.value.copy(showAgentPrompts = enabled)
+        }
+    }
+
+    fun toggleAutoDoNotDisturb(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.saveAutoDoNotDisturb(enabled)
+            _uiState.value = _uiState.value.copy(autoDoNotDisturb = enabled)
+            if (enabled && !_uiState.value.isDoNotDisturbAccessGranted) openDoNotDisturbSettings()
+        }
+    }
+
+    fun toggleKeepScreenAwake(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.saveKeepScreenAwake(enabled)
+            _uiState.value = _uiState.value.copy(keepScreenAwake = enabled)
+        }
+    }
+
+    fun openDoNotDisturbSettings() {
+        val context = getApplication<Application>()
+        try {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (error: Exception) {
+            AppLogger.log(LogLevel.ERROR, "免打扰授权", "无法打开系统免打扰授权页面：${error.message}")
         }
     }
 
@@ -311,6 +343,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.value = _uiState.value.copy(
             isAccessibilityGranted = isA11y,
+            isDoNotDisturbAccessGranted = context.getSystemService(NotificationManager::class.java)
+                .isNotificationPolicyAccessGranted,
             isNotificationGranted = isNotif,
             isBackgroundStartGranted = isOverlay,
             isOverlayGranted = isOverlay,

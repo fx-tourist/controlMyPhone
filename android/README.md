@@ -2,6 +2,8 @@
 
 使用 Kotlin、Jetpack Compose 和 Android 无障碍服务实现手机控制。通过 WebSocket 连接 [Python 服务端](../server/README.md)。
 
+当前客户端源码版本为 2.1.44，新增设备端操作序列、enter 编辑器提交、截图后端和连接期间勿扰管理。
+
 ## 构建要求
 
 以下版本按当前项目配置列出，整理发布目录时未升级依赖：
@@ -38,6 +40,12 @@ gradle testDebugUnitTest assembleDebug
 - Root 命令需要手机已具备 Root 环境且允许执行 `su`。
 
 默认连接和更新地址使用不可解析的示例域名 `control.example.invalid`。使用前必须设置自己的连接地址；如需更新功能，还需修改源码中的更新地址及下载域名校验，见 [部署说明](../docs/deployment.md)。
+
+## 截图后端
+
+优先使用无障碍截图；不可用时尝试已获授权的 Root 后端。Root 截图使用一次性进程及本地套接字传输，不会将截图或凭据写入共享存储。系统和硬件限制仍可能导致截图失败。
+
+Root 截图相关源码包含 scrcpy 的适配片段，随附的 Apache-2.0 许可和署名保留在 app/src/main/assets/licenses/，详见 [第三方说明](../THIRD_PARTY_NOTICES.md)。
 
 ## 测试和协议
 

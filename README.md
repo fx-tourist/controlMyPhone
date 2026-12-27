@@ -7,11 +7,13 @@ ControlMyPhone 包含 Python 服务端和 Android 客户端。服务端负责 MC
 ## 可以做什么
 
 - 读取多窗口界面节点，按界面变化返回差异，辅助 Agent 定位控件。
-- 点击、长按、滑动、输入文字、发送系统按键，以及启动和关闭应用。
-- 获取截图和应用列表，按需显示控件边框与操作提示。
+- 通过 run_sequence 统一执行点击、长按、滑动、文字输入、回车提交和应用切换。
+- 获取截图和应用列表，支持无障碍截图及已获授权的 Root 截图，返回缩放和后端信息。
 - 执行 Shell 指令、管理后台任务、传输文件；Root 操作需要设备自身授权。
-- 在手机端确认首次连接授权，使用设备身份凭据维持后续连接。
+- 在手机端确认首次连接授权，使用设备身份凭据维持后续连接；支持连接保活与连接期间勿扰设置。
 - 提供网页入口、APK 下载及更新元数据接口。
+
+当前客户端源码版本为 **2.1.44**，服务端最低兼容构建版本为 **42**。旧 Agent 需要刷新 MCP 工具清单，界面操作统一使用 run_sequence。
 
 ## 项目结构
 
@@ -19,7 +21,7 @@ ControlMyPhone 包含 Python 服务端和 Android 客户端。服务端负责 MC
 | --- | --- |
 | `android/app/` | Kotlin、Compose、无障碍服务及客户端测试 |
 | `android/gradle/` | 依赖版本目录与 Gradle JVM 配置 |
-| `server/server.py` | MCP、WebSocket 与指令桥接 |
+| `server/server.py`、`sequence_runner.py` | MCP、WebSocket、序列校验与指令桥接 |
 | `server/device_auth.py`、`device_authorization.py` | 设备身份与首次授权 |
 | `server/public_site.py`、`publish_release.py` | 网页、APK 下载及更新元数据 |
 | `server/site/` | 静态网页资源 |
@@ -80,6 +82,7 @@ gradle testDebugUnitTest assembleDebug
 - [Android 端通信协议](docs/android-protocol.md)
 - [服务端协议说明](docs/server-protocol.md)
 - [MCP 工具契约](server/tool_contract.json)
+- [更新记录](docs/CHANGELOG.md)
 
 ## 部署说明
 

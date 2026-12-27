@@ -66,7 +66,7 @@ class ClientNamesTests(unittest.IsolatedAsyncioTestCase):
             code = self.manager.identities.issue_code(device_id)["pairingCode"]
         else:
             code = None
-        identity = {"appVersionCode": 33, "deviceToken": self.tokens[device_id], "pairingCode": code}
+        identity = {"appVersionCode": 42, "deviceToken": self.tokens[device_id], "pairingCode": code}
         ws = Socket(device_id, name, gate, identity)
         task = asyncio.create_task(self.manager.handle(ws))
         self.tasks.append(task)

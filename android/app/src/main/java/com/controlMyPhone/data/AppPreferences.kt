@@ -10,13 +10,14 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.security.SecureRandom
 import java.util.UUID
 import com.controlMyPhone.model.DeviceIdentity
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "control_settings")
 
-class AppPreferences(private val context: Context) {
+class AppPreferences(private val context: Context, private val store: DataStore<Preferences> = context.dataStore) {
 
     companion object {
         private val KEY_SERVER_URL = stringPreferencesKey("server_url")
@@ -26,42 +27,52 @@ class AppPreferences(private val context: Context) {
         private val KEY_KEEP_CONNECTED_ON_SCREEN_OFF = booleanPreferencesKey("keep_connected_on_screen_off")
         private val KEY_SHOW_BOUNDS_HIGHLIGHT = booleanPreferencesKey("show_bounds_highlight")
         private val KEY_HIDE_AGENT_PROMPTS = booleanPreferencesKey("hide_agent_prompts")
+        private val KEY_SHOW_AGENT_PROMPTS = booleanPreferencesKey("show_agent_prompts")
+        private val KEY_AUTO_DO_NOT_DISTURB = booleanPreferencesKey("auto_do_not_disturb")
+        private val KEY_KEEP_SCREEN_AWAKE = booleanPreferencesKey("keep_screen_awake")
         private val KEY_INACTIVITY_TIMEOUT_MINUTES = intPreferencesKey("inactivity_timeout_minutes")
         private val KEY_MAX_RECONNECT_ATTEMPTS = intPreferencesKey("max_reconnect_attempts")
 
         const val DEFAULT_SERVER_URL = "wss://control.example.invalid/ws/device"
     }
 
-    val serverUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
+    val serverUrlFlow: Flow<String> = store.data.map { prefs ->
         prefs[KEY_SERVER_URL] ?: DEFAULT_SERVER_URL
     }
 
-    val devicePasswordFlow: Flow<String> = context.dataStore.data.map { prefs ->
+    val devicePasswordFlow: Flow<String> = store.data.map { prefs ->
         prefs[KEY_DEVICE_PASSWORD] ?: ""
     }
 
-    val deviceIdFlow: Flow<String> = context.dataStore.data.map { prefs ->
+    val deviceIdFlow: Flow<String> = store.data.map { prefs ->
         val scope = DeviceIdentity.scopeFor(prefs[KEY_SERVER_URL] ?: DEFAULT_SERVER_URL)
         prefs[stringPreferencesKey("device_id_$scope")] ?: prefs[KEY_DEVICE_ID] ?: ""
     }
 
-    val keepConnectedOnScreenOffFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val keepConnectedOnScreenOffFlow: Flow<Boolean> = store.data.map { prefs ->
         prefs[KEY_KEEP_CONNECTED_ON_SCREEN_OFF] ?: false
     }
 
-    val showBoundsHighlightFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    val showBoundsHighlightFlow: Flow<Boolean> = store.data.map { prefs ->
         prefs[KEY_SHOW_BOUNDS_HIGHLIGHT] ?: true
     }
 
-    val hideAgentPromptsFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_HIDE_AGENT_PROMPTS] ?: false
+    val showAgentPromptsFlow: Flow<Boolean> = store.data.map { prefs ->
+        prefs[KEY_SHOW_AGENT_PROMPTS] ?: !(prefs[KEY_HIDE_AGENT_PROMPTS] ?: false)
     }
 
-    val inactivityTimeoutMinutesFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+    val connectionPreferencesFlow: Flow<ConnectionPreferences> = store.data.map { prefs ->
+        ConnectionPreferences(
+            autoDoNotDisturb = prefs[KEY_AUTO_DO_NOT_DISTURB] ?: false,
+            keepScreenAwake = prefs[KEY_KEEP_SCREEN_AWAKE] ?: true
+        )
+    }.distinctUntilChanged()
+
+    val inactivityTimeoutMinutesFlow: Flow<Int> = store.data.map { prefs ->
         prefs[KEY_INACTIVITY_TIMEOUT_MINUTES] ?: 5
     }
 
-    val maxReconnectAttemptsFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+    val maxReconnectAttemptsFlow: Flow<Int> = store.data.map { prefs ->
         prefs[KEY_MAX_RECONNECT_ATTEMPTS] ?: 3
     }
 
@@ -76,11 +87,13 @@ class AppPreferences(private val context: Context) {
         var currentDeviceToken = ""
         var currentKeepConnected = false
         var currentShowBounds = true
-        var currentHideAgentPrompts = false
+        var currentShowAgentPrompts = true
+        var currentAutoDoNotDisturb = false
+        var currentKeepScreenAwake = true
         var currentInactivityTimeout = 5
         var currentMaxReconnect = 3
 
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             if (prefs[KEY_DEVICE_ID].isNullOrBlank()) {
                 prefs[KEY_DEVICE_ID] = "dev_" + UUID.randomUUID().toString().replace("-", "").take(12)
             }
@@ -96,6 +109,11 @@ class AppPreferences(private val context: Context) {
             if (prefs[KEY_SHOW_BOUNDS_HIGHLIGHT] == null) {
                 prefs[KEY_SHOW_BOUNDS_HIGHLIGHT] = true
             }
+            if (prefs[KEY_SHOW_AGENT_PROMPTS] == null) {
+                // Preserve the old hide switch's effective behavior when upgrading.
+                prefs[KEY_SHOW_AGENT_PROMPTS] = !(prefs[KEY_HIDE_AGENT_PROMPTS] ?: false)
+            }
+            prefs.remove(KEY_HIDE_AGENT_PROMPTS)
             if (prefs[KEY_INACTIVITY_TIMEOUT_MINUTES] == null) {
                 prefs[KEY_INACTIVITY_TIMEOUT_MINUTES] = 5
             }
@@ -113,7 +131,9 @@ class AppPreferences(private val context: Context) {
             currentClientName = prefs[KEY_CLIENT_NAME]!!
             currentKeepConnected = prefs[KEY_KEEP_CONNECTED_ON_SCREEN_OFF] ?: false
             currentShowBounds = prefs[KEY_SHOW_BOUNDS_HIGHLIGHT] ?: true
-            currentHideAgentPrompts = prefs[KEY_HIDE_AGENT_PROMPTS] ?: false
+            currentShowAgentPrompts = prefs[KEY_SHOW_AGENT_PROMPTS] ?: true
+            currentAutoDoNotDisturb = prefs[KEY_AUTO_DO_NOT_DISTURB] ?: false
+            currentKeepScreenAwake = prefs[KEY_KEEP_SCREEN_AWAKE] ?: true
             currentInactivityTimeout = prefs[KEY_INACTIVITY_TIMEOUT_MINUTES] ?: 5
             currentMaxReconnect = prefs[KEY_MAX_RECONNECT_ATTEMPTS] ?: 3
         }
@@ -126,7 +146,9 @@ class AppPreferences(private val context: Context) {
             deviceToken = currentDeviceToken,
             keepConnectedOnScreenOff = currentKeepConnected,
             showBoundsHighlight = currentShowBounds,
-            hideAgentPrompts = currentHideAgentPrompts,
+            showAgentPrompts = currentShowAgentPrompts,
+            autoDoNotDisturb = currentAutoDoNotDisturb,
+            keepScreenAwake = currentKeepScreenAwake,
             inactivityTimeoutMinutes = currentInactivityTimeout,
             maxReconnectAttempts = currentMaxReconnect
         )
@@ -134,7 +156,7 @@ class AppPreferences(private val context: Context) {
 
     suspend fun saveConfig(serverUrl: String, devicePassword: String, clientName: String) {
         val finalPassword = devicePassword.ifBlank { generateRandomPassword() }
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_SERVER_URL] = serverUrl.trim()
             prefs[KEY_DEVICE_PASSWORD] = finalPassword.trim()
             prefs[KEY_CLIENT_NAME] = clientName
@@ -142,7 +164,7 @@ class AppPreferences(private val context: Context) {
     }
 
     suspend fun saveServerDeviceId(serverUrl: String, deviceId: String, expectedToken: String) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             val scope = DeviceIdentity.scopeFor(serverUrl)
             require(deviceId == DeviceIdentity.deviceIdFor(expectedToken)) { "Device identity mismatch" }
             if (prefs[stringPreferencesKey("device_token_$scope")] == expectedToken) {
@@ -152,44 +174,53 @@ class AppPreferences(private val context: Context) {
     }
 
     suspend fun saveKeepConnectedOnScreenOff(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_KEEP_CONNECTED_ON_SCREEN_OFF] = enabled
         }
     }
 
     suspend fun saveClientName(name: String) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_CLIENT_NAME] = name
         }
     }
 
     suspend fun saveShowBoundsHighlight(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_SHOW_BOUNDS_HIGHLIGHT] = enabled
         }
     }
 
-    suspend fun saveHideAgentPrompts(hidden: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[KEY_HIDE_AGENT_PROMPTS] = hidden
+    suspend fun saveShowAgentPrompts(enabled: Boolean) {
+        store.edit { prefs ->
+            prefs[KEY_SHOW_AGENT_PROMPTS] = enabled
+            prefs.remove(KEY_HIDE_AGENT_PROMPTS)
         }
     }
 
+    suspend fun saveAutoDoNotDisturb(enabled: Boolean) {
+        store.edit { it[KEY_AUTO_DO_NOT_DISTURB] = enabled }
+    }
+
+    suspend fun saveKeepScreenAwake(enabled: Boolean) {
+        store.edit { it[KEY_KEEP_SCREEN_AWAKE] = enabled }
+    }
+
     suspend fun saveInactivityTimeoutMinutes(mins: Int) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_INACTIVITY_TIMEOUT_MINUTES] = mins.coerceAtLeast(0)
         }
     }
 
     suspend fun saveMaxReconnectAttempts(attempts: Int) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_MAX_RECONNECT_ATTEMPTS] = attempts.coerceAtLeast(0)
         }
     }
 
     suspend fun regeneratePassword(): String {
         val newPwd = generateRandomPassword()
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[KEY_DEVICE_PASSWORD] = newPwd
         }
         return newPwd
@@ -212,9 +243,16 @@ data class AppConfig(
     val deviceId: String,
     val keepConnectedOnScreenOff: Boolean = false,
     val showBoundsHighlight: Boolean = true,
-    val hideAgentPrompts: Boolean = false,
+    val showAgentPrompts: Boolean = true,
+    val autoDoNotDisturb: Boolean = false,
+    val keepScreenAwake: Boolean = true,
     val inactivityTimeoutMinutes: Int = 5,
     val maxReconnectAttempts: Int = 3,
     val clientName: String = "",
     val deviceToken: String = ""
+)
+
+data class ConnectionPreferences(
+    val autoDoNotDisturb: Boolean = false,
+    val keepScreenAwake: Boolean = true
 )

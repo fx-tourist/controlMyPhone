@@ -9,6 +9,8 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.controlMyPhone.accessibility.ControlAccessibilityService
+import com.controlMyPhone.screenshot.ScreenshotManager
+import com.controlMyPhone.screenshot.ScreenshotException
 import com.controlMyPhone.model.CommandActions
 import com.controlMyPhone.model.CommandResponse
 import com.controlMyPhone.model.ServerMessage
@@ -19,6 +21,7 @@ import com.controlMyPhone.util.getFloat
 import com.controlMyPhone.util.getLong
 import com.controlMyPhone.util.getString
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -27,6 +30,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 class CommandExecutor(private val context: Context) {
+    private val screenshots = ScreenshotManager(context)
+    private val sequenceLock = Mutex()
 
     companion object {
         private const val TAG = "CommandExecutor"
@@ -36,7 +41,9 @@ class CommandExecutor(private val context: Context) {
     suspend fun executeCommand(message: ServerMessage): CommandResponse {
         val service = ControlAccessibilityService.instance
         return try {
-            if (service != null && message.action in setOf(
+            if (message.action == CommandActions.RUN_SEQUENCE) {
+                executeSequence(message, service)
+            } else if (service != null && message.action in setOf(
                 CommandActions.CLICK_NODE, CommandActions.SWIPE_DIRECTION,
                 CommandActions.SWIPE_COORDINATES, CommandActions.INPUT_TEXT,
                 CommandActions.GET_UI_TREE, CommandActions.TAKE_SCREENSHOT,
@@ -54,17 +61,41 @@ class CommandExecutor(private val context: Context) {
         }
     }
 
+    private suspend fun executeSequence(
+        message: ServerMessage,
+        service: ControlAccessibilityService?
+    ): CommandResponse {
+        val sequence = CommandSequence.parse(requireNotNull(message.params))
+        val id = message.commandId ?: "unknown_cmd"
+        check(sequenceLock.tryLock()) { "已有操作序列正在执行" }
+        try {
+            suspend fun runSteps() = sequence.run(id) { step ->
+                executeCommandInternal(step, service, showPrompt = false)
+            }
+            val result = if (service != null && sequence.needsKeyboardGuard) {
+                service.withSoftKeyboardSuppressed { runSteps() }
+            } else runSteps()
+            // Report completion in the response, not an overlay that can
+            // appear in the next segment screenshot. Explicit prompts remain.
+            return result
+        } finally {
+            sequenceLock.unlock()
+        }
+    }
+
     private suspend fun executeCommandInternal(
         message: ServerMessage,
-        a11yService: ControlAccessibilityService?
+        a11yService: ControlAccessibilityService?,
+        showPrompt: Boolean = true
     ): CommandResponse {
         val commandId = message.commandId ?: "unknown_cmd"
         val action = message.action ?: ""
         val params = message.params ?: JsonObject(emptyMap())
 
-        Log.d(TAG, "Executing commandId=$commandId, action=$action, params=$params")
+        Log.d(TAG, "Executing commandId=$commandId, action=$action")
 
         if (a11yService == null &&
+            action != CommandActions.TAKE_SCREENSHOT &&
             action != CommandActions.OPEN_APP &&
             action != CommandActions.CLOSE_APP &&
             action != CommandActions.GET_INSTALLED_APPS &&
@@ -167,7 +198,10 @@ class CommandExecutor(private val context: Context) {
                         .let { if (it == 100L) params.getLong("endPauseMs", 100L) else it }
                         .let { if (it == 100L) params.getLong("pauseDurationMs", 100L) else it }
 
-                    val result = if (!startText.isNullOrBlank() || !startId.isNullOrBlank() || !endText.isNullOrBlank() || !endId.isNullOrBlank()) {
+                    val useNodes = !startText.isNullOrBlank() || !startId.isNullOrBlank() ||
+                        !endText.isNullOrBlank() || !endId.isNullOrBlank() ||
+                        (!params.containsKey("startX") && (!startBounds.isNullOrBlank() || !endBounds.isNullOrBlank()))
+                    val result = if (useNodes) {
                         a11yService!!.swipeComponentsOrDirection(
                             durationMs = params.getLong("durationMs", 300L),
                             longPressMs = longPressMs,
@@ -231,8 +265,8 @@ class CommandExecutor(private val context: Context) {
                     val maxWidth = params.getLong("maxWidth", 1280L).toInt()
                     val quality = params.getLong("quality", 60L).toInt()
 
-                    val shotData = a11yService!!.takeScreenshotCompressed(maxWidth, quality)
-                    if (shotData != null) {
+                    try {
+                        val shotData = screenshots.capture(a11yService, maxWidth, quality)
                         val dataObj = buildJsonObject {
                             put("image", shotData.base64Image)
                             put("width", shotData.width)
@@ -240,19 +274,15 @@ class CommandExecutor(private val context: Context) {
                             put("originalWidth", shotData.originalWidth)
                             put("originalHeight", shotData.originalHeight)
                             put("scaleRatio", shotData.scaleRatio)
+                            put("backend", shotData.backend)
+                            put("containsSecureLayers", shotData.containsSecureLayers)
                         }
-                        CommandResponse(
-                            commandId = commandId,
-                            success = true,
-                            message = "Screenshot captured successfully (compressed ${shotData.width}x${shotData.height}, quality=$quality)",
-                            data = dataObj
-                        )
-                    } else {
-                        CommandResponse(
-                            commandId = commandId,
-                            success = false,
-                            message = "Failed to capture screenshot (Android 11+ required or screen was off)"
-                        )
+                        CommandResponse(commandId = commandId, success = true,
+                            message = "Screenshot captured successfully (${shotData.backend}, ${shotData.width}x${shotData.height}, quality=$quality)",
+                            data = dataObj)
+                    } catch (error: ScreenshotException) {
+                        CommandResponse(commandId = commandId, success = false, message = error.message,
+                            data = buildJsonObject { put("errorCode", error.code) })
                     }
                 }
 
@@ -466,7 +496,7 @@ class CommandExecutor(private val context: Context) {
         }
 
         // 操作完全执行完毕后，弹出 1 秒提示胶囊
-        if (response.success) {
+        if (response.success && showPrompt) {
             val promptText = when (action) {
                 CommandActions.TAKE_SCREENSHOT -> "Agent 获取了屏幕截图"
                 CommandActions.GET_UI_TREE -> "Agent 获取了屏幕控件"
@@ -481,6 +511,7 @@ class CommandExecutor(private val context: Context) {
                 CommandActions.PRESS_KEY -> {
                     val key = params.getString("key") ?: "back"
                     val keyName = when (key.lowercase()) {
+                        "enter" -> "回车键 (Enter)"
                         "back", "return" -> "返回键 (Back)"
                         "home", "desktop" -> "主页键 (Home)"
                         "recents", "apps" -> "多任务键 (Recents)"

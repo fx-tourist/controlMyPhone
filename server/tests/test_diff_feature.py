@@ -38,7 +38,9 @@ class TestDiffEnhanced(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("find_node", tool_names)
         self.assertNotIn("click_node", tool_names)
         self.assertIn("diff_tree", tool_names)
-        self.assertIn("tap", tool_names)
+        self.assertNotIn("tap", tool_names)
+        self.assertIn("run_sequence", tool_names)
+        self.assertEqual(len(tool_names), 15)
         self.assertIn("shell_command", tool_names)
         self.assertIn("run_task", tool_names)
         self.assertIn("get_task", tool_names)
@@ -300,7 +302,7 @@ class TestDiffEnhanced(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Home Tab", trans_texts)
 
     async def test_act_timeout_ms_polling(self):
-        """验证点击等操作后持续 2s 轮询 diff：发现变化立即返回，无变化等到超时"""
+        """首次观察已变化时等待连续稳定，不用尽2s预算。"""
         call_count = 0
         changed_tree = {
             "packageName": "com.example.app",
@@ -317,7 +319,7 @@ class TestDiffEnhanced(unittest.IsolatedAsyncioTestCase):
         async def dynamic_tree(*args, **kwargs):
             nonlocal call_count
             call_count += 1
-            if call_count <= 2:
+            if call_count <= 1:
                 return self.mock_tree_data
             return changed_tree
 

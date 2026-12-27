@@ -36,11 +36,16 @@ import os
 import re
 import shlex
 import sqlite3
+import sys
 import time
 import unicodedata
 import uuid
 from collections import defaultdict, deque
+from contextvars import ContextVar
 from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from PIL import Image as PILImage, ImageDraw, ImageFont
 
@@ -57,6 +62,8 @@ from device_auth import DeviceIdentityStore, IdentityError, validate_device_id, 
 from device_authorization import DeviceAuthorizations
 
 log = logging.getLogger("cmp")
+_sequence_active = ContextVar("sequence_active", default=False)
+_sequence_device = ContextVar("sequence_device", default=None)
 
 MCP_TOKEN = os.environ.get("MCP_TOKEN", "").strip()
 if not MCP_TOKEN:
@@ -67,7 +74,7 @@ MCP_PATH = os.environ.get("MCP_PATH", "/mcp")
 WS_PATH = os.environ.get("WS_PATH", "/ws/device")
 CMD_TIMEOUT = float(os.environ.get("CMD_TIMEOUT", "30"))
 SEND_TIMEOUT = float(os.environ.get("SEND_TIMEOUT", "10"))  # 向设备写命令的超时 (TCP 卡死时兜底)
-MIN_APP_VERSION_CODE = int(os.environ.get("MIN_APP_VERSION_CODE", "33"))
+MIN_APP_VERSION_CODE = max(42, int(os.environ.get("MIN_APP_VERSION_CODE", "42")))
 UPDATE_URL = "https://control.example.invalid/"
 identity_store = DeviceIdentityStore(Path(os.environ.get("DEVICE_AUTH_DB", Path(__file__).resolve().parent / "state/device-auth.sqlite3")))
 
@@ -385,19 +392,6 @@ class DeviceManager:
             except IdentityError as exc:
                 if exc.code != "PAIRING_REQUIRED":
                     raise
-                if app_version < 34:
-                    message = self._upgrade_message(app_version, 34)
-                    self._outdated_list()
-                    if len(self.outdated) >= 128 and device_id not in self.outdated:
-                        self.outdated.pop(next(iter(self.outdated)))
-                    self.outdated[device_id] = {"seen": time.monotonic(), "info": {
-                        "deviceId": device_id, "clientName": client_name, "online": False, "authenticated": False,
-                        "needsUpdate": True, "requiredAppVersionCode": 34, "updateUrl": UPDATE_URL, "message": message}}
-                    await ws.send_text(json.dumps({"type": "auth_response", "success": False,
-                        "reasonCode": "APP_VERSION_TOO_OLD", "requiredAppVersionCode": 34,
-                        "updateUrl": UPDATE_URL, "message": message}, ensure_ascii=False))
-                    await ws.close(code=4003, reason="upgrade for owner authorization")
-                    return
                 canonical = canonical_device_id(auth.get("deviceToken"))
                 if device_id != canonical:
                     await ws.send_text(json.dumps({"type": "auth_response", "success": False,
@@ -491,6 +485,7 @@ class DeviceManager:
         timeout: float | None = None,
         raw: bool = False,
         allow_failure: bool = False,
+        retry_connection: bool = True,
     ) -> dict:
         """发命令给设备。掉线类失败(断开/写入失败/未连接)会等 App 自动重连后重试一次,
         仍失败才把错误返回给 Agent —— 覆盖 App 每次重连 5s 的空窗期。
@@ -501,7 +496,7 @@ class DeviceManager:
             return await self._send_once(device_id, action, params, password, timeout, raw, allow_failure)
         except ToolError as exc:
             msg = str(exc)
-            if not any(k in msg for k in _CONN_ERRORS):
+            if _sequence_active.get() or not retry_connection or not any(k in msg for k in _CONN_ERRORS):
                 raise
             log.warning("连接层失败: %s -> 等 %.0fs 重试一次", msg[:100], RECONNECT_WAIT)
             await asyncio.sleep(RECONNECT_WAIT)
@@ -523,6 +518,9 @@ class DeviceManager:
         allow_failure: bool = False,
     ) -> dict:
         device = self.pick(device_id)
+        pinned = _sequence_device.get()
+        if pinned is not None and device is not pinned:
+            raise ToolError("序列设备会话已更换，已停止后续下发")
         if not device.alive:
             raise ToolError(f"{action}: 设备连接已断开")
         # 刚失败过(App 侧还没恢复)就别再等 30/60s 了 —— 直接短超时, 让 Agent 尽快拿到原因
@@ -563,6 +561,12 @@ class DeviceManager:
         except (WebSocketDisconnect, RuntimeError):
             device.pending.pop(command_id, None)
             raise ToolError(f"{action}: 设备连接已断开")
+        except BaseException:
+            # A bounded observation can be cancelled while the socket write is
+            # still pending. It must not leave a response future behind.
+            device.pending.pop(command_id, None)
+            fut.cancel()
+            raise
 
         _t0 = time.monotonic()
         try:
@@ -582,6 +586,8 @@ class DeviceManager:
             raise ToolError(f"{action}: 设备连接已断开")
         finally:
             device.pending.pop(command_id, None)
+            if not fut.done():
+                fut.cancel()
 
         _cost = time.monotonic() - _t0
         if _cost > 5:  # 慢命令: 记下来, 便于事后对时间点
@@ -611,12 +617,12 @@ mcp = MCPServer(
     instructions=(
         "远程操控已连接的 Android 手机。\n"
         "0) 首次授权: list_devices 查看 authorizationPending 的设备，核对客户端名称，调用 request_device_authorization；向拥有者展示校验码，由手机点允许。get_device_authorization 可等确认；已授权设备后续免弹。\n"
-        "1) 查界面: 首次调 diff_tree 返回完整控件树(fullUiTree)；操作后调 diff_tree(timeoutSeconds=3.0) 等待并返回界面增量变化；动态页面传 full=True 强制返回完整控件树。\n"
-        "2) 点击: 用 tap(text=... 或 bounds=\"[l,t][r,b]\" 或 x,y) 点击组件或坐标；连续点击传 targets=[...] 自动等待每次点击后界面稳定。\n"
-        "3) 输入: 用 type_into(text=..., bounds=... 或 targetText=...) 聚焦并输入文本。\n"
-        "4) 滑动/滚动: 列表查找/遍历用 scroll_action；手势滑动用 swipe_direction / swipe_coordinates。\n"
-        "5) 按键/应用: press_key(back/home/recents) / open_app(packageName) / close_app。\n"
-        "6) 截屏/网格: 自绘层/图形验证用 take_screenshot；坐标辅助定位用 grid_action。\n"
+        "1) 查界面: diff_tree首次或full=True返回完整树，timeoutSeconds>0可等待变动。take_screenshot返回图片；独立grid_action仅preview/zoom。\n"
+        "2) 所有界面操作统一run_sequence：即使只有一步，也传steps=[{tool:'tap',args:{x:100,y:200}}]。独立tap/type_into等旧接口已取消，缓存调用会拒绝且不执行。\n"
+        "3) steps支持tap/swipe_direction/swipe_coordinates/input_text/type_into/press_key/open_app/close_app/scroll_action/wait_for/show_prompt/grid_action/wait，typed schema给出每种args及原有默认值。密码和client_name仅放外层。\n"
+        "4) intervalMs默认100，仅相邻非wait步骤间等待，0为无间隔；wait(args={durationMs:500})前后不再额外加默认间隔，无首尾间隔。快速多次点击建议拆成独立tap步骤，tap(targets)内部沿用原批量语义。\n"
+        "5) diffMode=final默认仅比较序列前后；none适用于已有可靠坐标的快速操作、无需树变化反馈时，不做非必需读树；each用于需要每步变化反馈。语义定位和type_into独立验证仍按需读树。\n"
+        "6) 示例run_sequence(password=...,steps=[{tool:'tap',args:{x:100,y:200}},{tool:'wait',args:{durationMs:300}},{tool:'take_screenshot',args:{scale:0.5}}],intervalMs=100,diffMode='none')。App最低42；断线或结果未知不自动重放，查看已执行步骤和当前界面再决定。\n"
         "7) Shell 与异步 Task: shell_command 执行前台命令；run_task / get_task(支持 waitTimeoutMs 长轮询等待) / get_task_list / kill_task 管理异步后台长任务。\n"
         "8) 文件传输: push_file 向手机推送文件/脚本；pull_file 从手机拉取文件/日志。\n"
         "9) 参数: 操作类工具均需传 password；多客户端在线时传 client_name(先 list_devices 查看)。"
@@ -1329,8 +1335,6 @@ def _shot_scale(device: Device) -> list[float] | None:
     size, screen = shot.get("size"), device.screen
     if not size or not size[0] or not size[1]:
         return None
-    if not shot.get("maxWidth"):  # 0 = App 明确没缩图
-        return [1.0, 1.0]
     if not screen or not screen[0] or not screen[1]:
         return None
     return [screen[0] / size[0], screen[1] / size[1]]
@@ -1362,6 +1366,37 @@ async def _capture(
         log.warning("截屏失败, 1s 后重试一次: %s", str(exc)[:100])
         await asyncio.sleep(1.0)
         data = await manager.send(device_id, "take_screenshot", params, password, timeout=max(CMD_TIMEOUT, 25))
+    return await _finish_capture(data, manager.pick(device_id), maxWidth, want, quality, password, device_id)
+
+
+def _source_shot_size(data):
+    dimensions = (data.get("originalWidth"), data.get("originalHeight"))
+    if all(type(n) is int and n > 0 for n in dimensions):
+        return dimensions
+    return None
+
+
+async def _finish_capture(data, device, maxWidth, want, quality, password, device_id):
+    # The App reports the source dimensions of this frame, not a cached UI tree.
+    # After rotation the speculative width can be too small. Retake only the
+    # screenshot, on the same connection, never the surrounding gestures.
+    source = _source_shot_size(data)
+    if source and maxWidth > 0 and 0 < want < 1 and maxWidth < round(source[0] * want):
+        if not device.alive or manager.pick(device_id) is not device:
+            raise ToolError("Screenshot cannot be refreshed after the device session changed")
+        target = max(1, round(source[0] * want))
+        maxWidth = target if target <= 4096 else 0
+        data = await manager.send(device_id, "take_screenshot",
+            {"maxWidth": maxWidth, "quality": int(quality)}, password,
+            timeout=max(CMD_TIMEOUT, 25), retry_connection=False)
+        second_source = _source_shot_size(data)
+        if second_source and maxWidth and maxWidth < round(second_source[0] * want):
+            raise ToolError("Screen size changed again during capture; take another screenshot")
+    return _decode_capture(data, device, maxWidth, want, quality)
+
+
+def _decode_capture(data: dict, device: Device, maxWidth: int, want: float, quality: int):
+    """Shared image decoding for direct screenshots and device sequence segments."""
     raw = data.get("image") or ""
     if "," in raw:
         header, raw = raw.split(",", 1)
@@ -1373,10 +1408,13 @@ async def _capture(
         img.load()
     except Exception as exc:
         raise ToolError(f"截屏数据解析失败: {exc}")
-    device = manager.pick(device_id)
-    if maxWidth == 0:
-        # 原图不缩放 -> 图上像素尺寸就是屏幕尺寸, 不用再问设备
-        device.screen = [img.width, img.height]
+    source = _source_shot_size(data) or (img.size if maxWidth == 0 else None)
+    if source is not None:
+        device.screen = list(source)
+    if source is not None and 0 < want < 1:
+        target = tuple(max(1, round(n * want)) for n in source)
+        if target != img.size:
+            img = img.resize(target, PILImage.LANCZOS)
     meta = {
         "size": list(img.size),
         "maxWidth": int(maxWidth),
@@ -1384,10 +1422,6 @@ async def _capture(
         "screen": list(device.screen) if device.screen else None,
         "at": int(time.time() * 1000),
     }
-    if 0 < want < 1 and not maxWidth and img.width:
-        # 冷启动(还不知道屏幕宽度): 拿到的原图在本地缩到目标压缩率
-        img = img.resize((max(1, round(img.width * want)), max(1, round(img.height * want))), PILImage.LANCZOS)
-        meta["size"] = list(img.size)
     meta["requestedScale"] = round(want, 3) or 1.0
     device.screenshot = meta  # 最近一次截图(供 /health 看"图 vs 屏"比例)
     return img, fmt, meta
@@ -1445,59 +1479,182 @@ async def _scroll_into_view(
             "message": f"在滚动容器里滚了 {scrolled} 次, 目标仍未进入可视区 —— 它可能不在这个容器里, 或者列表已到底"}
 
 
+class UIObservationError(Exception):
+    """Public observation failure, separate from a completed device action."""
+
+    def __init__(self, stage: str, code: str, message: str, timed_out: bool = False):
+        super().__init__(message)
+        self.stage, self.code, self.timed_out = stage, code, timed_out
+
+    def details(self, partial: bool = False) -> dict:
+        return {"status": "partial" if partial else "failed", "stage": self.stage,
+                "reasonCode": self.code, "message": str(self), "timedOut": self.timed_out}
+
+
+def _safe_ui_reason(exc: Exception, password: str) -> str:
+    if not isinstance(exc, ToolError):
+        # Keep MCP's global unexpected-error masking. Only this known phase
+        # boundary is translated into a useful, credential-free explanation.
+        return "服务端界面处理异常，请查看当前界面后重试验证"
+    message = str(exc)
+    for secret in (password, MCP_TOKEN):
+        if secret:
+            message = message.replace(secret, "[已隐藏]")
+    message = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [已隐藏]", message)
+    return " ".join(message.split())[:240]
+
+
+def _public_input_data(value):
+    """Preserve input evidence without reflecting echoed protocol credentials."""
+    if isinstance(value, dict):
+        private = {"password", "pwd", "token", "mcptoken", "devicetoken", "pairingcode", "authorization", "deviceid"}
+        return {key: _public_input_data(item) for key, item in value.items()
+                if key.lower().replace("_", "").replace("-", "") not in private}
+    if isinstance(value, list):
+        return [_public_input_data(item) for item in value]
+    return value
+
+
+def _verify_input_target(before: dict | None, after: dict, expected: str, target_text: str | None,
+                         target_id: str | None, bounds: str | None) -> dict:
+    """Only an unambiguous, readable UI target can independently verify input.
+
+    App actualText may fall back to the requested text, so it is never used here.
+    Preserve a target's pre-input ID/bounds when typing replaces its hint text.
+    """
+    editors = [n for n in _iter_nodes(after.get("root") or {}) if n.get("editable")]
+    previous = [n for n in _iter_nodes((before or {}).get("root") or {}) if n.get("editable")]
+
+    def unavailable(code: str, message: str) -> dict:
+        return {"verified": None, "verification": {"status": "unavailable", "stage": "verification",
+                "reasonCode": code, "message": message, "source": "ui_tree"}}
+
+    if not editors:
+        return unavailable("UI_NO_EDITABLE_TARGET", "界面未暴露可输入目标，WebView或自绘输入框可能无法独立验证")
+    selector = ""
+    candidates = []
+    if target_id is not None:
+        selector = "target_id"
+        candidates = [n for n in editors if n.get("id") == target_id]
+    elif target_text is not None or bounds is not None:
+        if target_text is not None:
+            needle = target_text.lower()
+
+            def matches(n):
+                return needle in f"{n.get('text') or ''} {n.get('desc') or n.get('contentDescription') or ''}".lower()
+
+            old_targets = [n for n in previous if matches(n)]
+            candidates = [n for n in editors if matches(n)]
+            selector = "target_text"
+        else:
+            old_targets = [n for n in previous if n.get("bounds") == bounds]
+            candidates = [n for n in editors if n.get("bounds") == bounds]
+            selector = "target_bounds"
+        if len(old_targets) > 1:
+            return unavailable("UI_TARGET_AMBIGUOUS", "输入目标不唯一，不能用其他输入框的内容确认此次输入")
+        if old_targets:
+            old = old_targets[0]
+            if old.get("id"):
+                selector = "target_id"
+                candidates = [n for n in editors if n.get("id") == old["id"]]
+            elif old.get("bounds"):
+                selector = "target_bounds"
+                candidates = [n for n in editors if n.get("bounds") == old["bounds"]]
+    else:
+        candidates = [n for n in editors if n.get("focused")]
+        selector = "focused_editable"
+        if not candidates:
+            candidates = editors
+            selector = "unique_editable"
+    if len(candidates) != 1:
+        return unavailable("UI_TARGET_AMBIGUOUS" if candidates else "UI_TARGET_NOT_FOUND",
+                           "无法唯一确认输入目标，不能据其他输入框的内容判断成功或失败")
+    actual = candidates[0].get("text")
+    if not isinstance(actual, str):
+        return unavailable("UI_TARGET_TEXT_UNAVAILABLE", "已找到输入目标，但无障碍未暴露其文本，无法独立验证")
+    matched = actual == expected
+    return {"verified": matched, "valueInBox": [actual], "verification": {
+        "status": "completed", "source": "ui_tree", "selector": selector,
+        "reasonCode": "UI_TARGET_VALUE_MATCH" if matched else "UI_TARGET_VALUE_MISMATCH"}}
+
+
+async def _observe_tree(password: str, device_id: str | None, deadline: float) -> dict:
+    """Bound the whole read, including socket writes and reconnect waiting."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise UIObservationError("read_tree", "UI_TREE_TIMEOUT", "界面取树超时：验证预算已用尽", True)
+    try:
+        data = await asyncio.wait_for(_tree(password, device_id), remaining)
+        _require_root(data, "验证取树")
+        return data
+    except asyncio.TimeoutError:
+        raise UIObservationError("read_tree", "UI_TREE_TIMEOUT", "界面取树超时：已达到验证预算", True) from None
+    except Exception as exc:
+        if not isinstance(exc, ToolError):
+            log.error("UI observation failed at read_tree (%s)", type(exc).__name__)
+        raise UIObservationError("read_tree", "UI_TREE_UNAVAILABLE",
+                                 "界面取树失败：" + _safe_ui_reason(exc, password)) from None
+
+
 async def _poll_stable_tree(
     password: str,
     device_id: str | None,
     before_sig: str | None,
     t0: float,
     timeoutMs: float,
-    poll_interval: float = 0.5,
-) -> tuple[dict | None, int, str | None]:
+    poll_interval: float = 0.15,
+    first_delay: float = 0.1,
+) -> tuple[dict | None, int, UIObservationError | None]:
     """操作后短轮询 UI 树: 严格防抖收敛检查, 直到界面完全稳定无变化或超时。
 
     防抖策略:
-    - 轮询检测间隔默认 0.5s (500ms)。
-    - 若 UI 发生变化，持续等待并重新抓取，直到连续两次抓取的 UI 树一致(已收敛稳定)或达到 timeoutMs 超时。
+    - 首次观察约100ms；未变化立即返回，变化后每约150ms检测稳定。
+    - 所有取树、设备写入、等待重连和轮询间隔共享 deadline，不额外等待设备默认30秒。
+    - 若 UI 发生变化，直到连续两次抓取一致或预算用尽；未收敛时保留最后有效树并明确标记。
     """
     deadline = t0 + max(0.0, timeoutMs / 1000.0)
-    waited_ms = 0
     after = None
-    err = None
     last_sig = before_sig
     has_changed = False
+    initial_wait = min(max(0, first_delay), max(0, deadline - time.monotonic()))
+    if initial_wait:
+        await asyncio.sleep(initial_wait)
 
     while True:
+        if time.monotonic() >= deadline:
+            err = None
+            if after is None:
+                err = UIObservationError("read_tree", "UI_TREE_TIMEOUT", "界面取树超时：验证预算已用尽", True)
+            elif has_changed:
+                err = UIObservationError("stability", "UI_NOT_STABLE", "验证预算内界面持续变化，返回最后一次有效界面", True)
+            return after, int((time.monotonic() - t0) * 1000), err
         try:
-            after = await _tree(password, device_id)
-        except ToolError as exc:
-            err = str(exc)[:140]
-            break
+            candidate = await _observe_tree(password, device_id, deadline)
+        except UIObservationError as exc:
+            return after, int((time.monotonic() - t0) * 1000), exc
 
-        after_snap = _snapshot_of(after)
-        after_sig = _snap_sig(after_snap)
-        waited_ms = int((time.monotonic() - t0) * 1000)
+        try:
+            after_sig = _snap_sig(_snapshot_of(candidate))
+        except Exception as exc:
+            log.error("UI observation failed at snapshot (%s)", type(exc).__name__)
+            err = UIObservationError("snapshot", "UI_SNAPSHOT_FAILED", "界面已读取，但验证快照生成失败")
+            return after, int((time.monotonic() - t0) * 1000), err
+        after = candidate
 
         if before_sig is None:
-            break
+            return after, int((time.monotonic() - t0) * 1000), None
 
         if after_sig != last_sig:
             # 界面相比上一次轮询仍在发生变动 (可能在转场或加载中)
             has_changed = True
             last_sig = after_sig
-            if time.monotonic() + poll_interval >= deadline:
-                break
         else:
             # 界面相比上一次轮询没有变化
-            if has_changed:
-                # 界面之前经历了变动，且本次与上次一致，说明已收敛稳定！
-                break
-            # 界面自操作以来尚未发生任何变化，检查是否已超时
-            if time.monotonic() >= deadline:
-                break
-
-        await asyncio.sleep(poll_interval)
-
-    return after, waited_ms, err
+            # 首次与操作前相同，或变化后的连续两次相同，都可以立即返回。
+            return after, int((time.monotonic() - t0) * 1000), None
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(min(max(0.001, poll_interval), remaining))
 
 
 async def _act(
@@ -1550,7 +1707,7 @@ async def _act(
         t0 = time.monotonic()
         after, waited_ms, err = await _poll_stable_tree(password, device_id, before_sig, t0, float(timeoutMs))
         if err:
-            result["diffError"] = err
+            result["diffError"] = str(err)
 
         if after is not None:
             _remember(device, after)
@@ -1572,7 +1729,7 @@ async def list_devices() -> str:
 async def create_pairing_code(device_id: str, ttlSeconds: int = 600) -> str:
     """兼容管理员恢复入口：为旧客户端设备 ID 签发一次性配对码，默认10分钟有效。
 
-    App34正常使用 request_device_authorization，由手机拥有者核对并允许，无需手填码。
+    App42正常使用 request_device_authorization，由手机拥有者核对并允许，无需手填码。
 
     配对码仅适用于此 device_id；请核对手机上的 ID。已配对设备使用私有身份凭证重连，不重新配对。
     此工具与其他 MCP 工具一样受管理员 Bearer 令牌保护。
@@ -1776,7 +1933,6 @@ async def _find_node(
     return json.dumps(out, ensure_ascii=False)
 
 
-@named_tool()
 async def wait_for(
     password: str,
     text: str | None = None,
@@ -1872,7 +2028,6 @@ def _start_end(prefix: str, text: str | None, id: str | None, bounds: str | None
     return out
 
 
-@named_tool()
 async def swipe_direction(
     password: str,
     direction: str = "up",
@@ -1905,7 +2060,6 @@ async def swipe_direction(
     return await _act(password, device_id, "swipe_direction", params, diffParts, timeoutMs=timeoutMs)
 
 
-@named_tool()
 async def swipe_coordinates(
     password: str,
     startX: float | None = None,
@@ -2020,10 +2174,12 @@ async def _tap_batch(
 
     parts = _parts(diffParts)
     device = manager.pick(device_id)
-    try:
-        initial_before = await _tree(password, device_id)
-    except ToolError:
-        initial_before = None
+    initial_before = None
+    if parts:
+        try:
+            initial_before = await _tree(password, device_id)
+        except ToolError:
+            pass
 
     if initial_before is not None:
         _remember(device, initial_before)
@@ -2061,9 +2217,15 @@ async def _tap_batch(
                 raise
             raise ToolError(f"批量点击第 {idx}/{len(targets)} 步失败 (前 {idx - 1} 步已完成): {exc}") from exc
 
-        before_sig = _snap_sig(_snapshot_of(current_tree)) if current_tree is not None else None
-        t0 = time.monotonic()
-        after, waited_ms, err = await _poll_stable_tree(password, device_id, before_sig, t0, float(timeoutMs))
+        before_sig = _snap_sig(_snapshot_of(current_tree)) if parts and current_tree is not None else None
+        after, waited_ms, err = None, 0, None
+        if parts:
+            t0 = time.monotonic()
+            after, waited_ms, err = await _poll_stable_tree(password, device_id, before_sig, t0, float(timeoutMs))
+        else:
+            # Semantic targets are resolved against the current page when
+            # needed; do not reuse a tree from before the previous click.
+            current_tree = None
 
         step_entry: dict = {
             "step": idx,
@@ -2072,7 +2234,7 @@ async def _tap_batch(
             "waitedMs": waited_ms,
         }
         if err:
-            step_entry["diffError"] = err
+            step_entry["diffError"] = str(err)
         if after is not None:
             _remember(device, after)
             after_sig = _snap_sig(_snapshot_of(after))
@@ -2101,7 +2263,6 @@ async def _tap_batch(
     return json.dumps(result, ensure_ascii=False)
 
 
-@named_tool()
 async def tap(
     password: str,
     text: str | None = None,
@@ -2143,7 +2304,6 @@ async def tap(
     return await _act(password, device_id, "swipe_coordinates", params, diffParts, label="tap", timeoutMs=timeoutMs)
 
 
-@named_tool()
 async def scroll_action(
     password: str,
     direction: str = "up",
@@ -2405,7 +2565,6 @@ async def scroll_action(
     return json.dumps(res, ensure_ascii=False)
 
 
-@named_tool()
 async def input_text(
     password: str,
     text: str,
@@ -2423,7 +2582,6 @@ async def input_text(
     return await _act(password, device_id, "input_text", params, diffParts)
 
 
-@named_tool()
 async def type_into(
     password: str,
     text: str,
@@ -2436,64 +2594,114 @@ async def type_into(
     timeoutMs: int = 2000,
 ) -> str:
     """聚焦输入框并输入文本，返回输入结果 (valueInBox/verified)。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。"""
+    started = time.monotonic()
     parts = _parts(diffParts)
+    verify_input = bool(parts) or _sequence_active.get()
+    device = manager.pick(device_id)
+    warnings = []
     before = None
+    before_snap = None
     target_bounds = bounds
     if parts or (clickFirst and target_bounds is None):
         try:
-            before = await _tree(password, device_id)
-        except ToolError:
+            before = await _observe_tree(password, device_id, time.monotonic() + max(0, timeoutMs) / 1000)
+            if parts:
+                before_snap = _snapshot_of(before)
+        except Exception as exc:
+            issue = exc if isinstance(exc, UIObservationError) else UIObservationError(
+                "snapshot", "UI_SNAPSHOT_FAILED", "输入前界面快照生成失败")
+            warnings.append({**issue.details(), "stage": "before_tree"})
             before = None
+            before_snap = None
     if clickFirst and target_bounds is None and before is not None and (targetText or targetId):
         hits = _collect_hits(before.get("root") or {}, text=targetText, id=targetId, limit=1)
         if hits:
             target_bounds = hits[0].get("bounds") or hits[0].get("clickableBounds")
     if clickFirst and target_bounds:
         cx, cy = _center(target_bounds)
-        await manager.send(
-            device_id,
-            "swipe_coordinates",
-            {"startX": cx, "startY": cy, "endX": cx, "endY": cy, "durationMs": 60, "longPressMs": 0},
-            password,
-        )
+        try:
+            await manager.send(
+                device_id,
+                "swipe_coordinates",
+                {"startX": cx, "startY": cy, "endX": cx, "endY": cy, "durationMs": 60, "longPressMs": 0},
+                password, retry_connection=False,
+            )
+        except Exception as exc:
+            raise ToolError("type_into 聚焦阶段失败，未发送输入：" + _safe_ui_reason(exc, password)) from None
         await asyncio.sleep(0.25)  # 等聚焦/键盘弹出
     params: dict = {"text": text}
     if targetText is not None:
         params["targetText"] = targetText
     if targetId is not None:
         params["targetId"] = targetId
-    await manager.send(device_id, "input_text", params, password)
-    result: dict = {"ok": True, "action": "type_into", "typed": text, "targetBounds": target_bounds}
-    if parts:
-        device = manager.pick(device_id)
-        before_snap = _snapshot_of(before) if before is not None else None
-        before_sig = _snap_sig(before_snap) if before_snap else None
-        if before is not None:
-            _remember(device, before)
-
+    input_started = time.monotonic()
+    try:
+        # A disconnect after sending can mean the input was already applied.
+        # Never replay either the focus gesture or the input automatically.
+        response = await manager.send(device_id, "input_text", params, password, raw=True, retry_connection=False)
+    except Exception as exc:
+        raise ToolError("type_into 输入阶段未获成功确认：" + _safe_ui_reason(exc, password) +
+                        "；未自动重试，请先检查输入框，避免重复输入") from None
+    result: dict = {"ok": True, "action": "type_into", "typed": text, "targetBounds": target_bounds,
+                    "inputCompleted": True, "message": "设备报告输入动作执行成功", "verified": None,
+                    "verification": {"status": "not_requested"}, "timings": {
+                        "preparationMs": int((input_started - started) * 1000),
+                        "inputMs": int((time.monotonic() - input_started) * 1000), "verificationMs": 0}}
+    if isinstance(response.get("data"), dict):
+        result["data"] = _public_input_data(response["data"])
+    if warnings:
+        result["warnings"] = warnings
+    if verify_input:
         t0 = time.monotonic()
-        after, waited_ms, err = await _poll_stable_tree(password, device_id, before_sig, t0, float(timeoutMs))
-        if err:
-            result["diffError"] = err
-
-        if after is not None:
-            values = [n.get("text") for n in _iter_nodes(after.get("root")) if n.get("editable") and n.get("text")]
-            result["valueInBox"] = values[:3]
-            result["verified"] = any(text in (v or "") for v in values)
-            _remember(device, after)  # 只进快照环(diff_tree 用), 不参与这次对比
-            if before_snap is not None:
-                result["diff"] = _diff_snaps(before_snap, after_snap, parts, max(waited_ms, 1))
-            if waited_ms > 0:
-                result["waitedMs"] = waited_ms
-            if not result["verified"]:
-                result["hint"] = (
-                    "输入框里没读到刚写的文字: 可能是自绘输入框(读数不可靠), 或没聚焦。"
-                    "可 take_screenshot 确认, 或用 targetText/targetId 明确指定输入框。"
-                )
+        stage = "verification"
+        try:
+            before_sig = _snap_sig(before_snap) if before_snap else None
+            after, waited_ms, err = await _poll_stable_tree(password, device_id, before_sig, t0, float(timeoutMs))
+            result["waitedMs"] = waited_ms
+            result["verification"] = err.details(partial=after is not None) if err else {"status": "completed"}
+            result["verification"]["baselineAvailable"] = before_snap is not None
+            if err:
+                result["diffError"] = str(err)
+            if after is not None:
+                check = _verify_input_target(before, after, text, targetText, targetId,
+                                             target_bounds if clickFirst else None)
+                result["verified"] = check["verified"]
+                if "valueInBox" in check:
+                    result["valueInBox"] = check["valueInBox"]
+                if err:
+                    result["verification"]["valueStatus"] = check["verification"]["status"]
+                    result["verification"]["valueReasonCode"] = check["verification"]["reasonCode"]
+                else:
+                    result["verification"].update(check["verification"])
+                stage = "diff"
+                after_snap = _snapshot_of(after)
+                if parts and before_snap is not None:
+                    result["diff"] = _diff_snaps(before_snap, after_snap, parts, max(waited_ms, 1))
+                elif parts:
+                    result["diffError"] = result.get("diffError") or "未取得输入前界面，无法生成前后差异"
+                stage = "history"
+                _remember(device, after)
+        except Exception as exc:
+            # The device has already confirmed input. An observation failure
+            # must not turn it into a generic tool failure and prompt a replay.
+            log.error("type_into post-input processing failed at %s (%s)", stage, type(exc).__name__)
+            issue = UIObservationError(stage, "UI_POST_INPUT_FAILED", "输入已完成，但后续" +
+                                       {"verification": "验证", "diff": "差异计算", "history": "快照记录"}[stage] + "失败")
+            result["diffError"] = str(issue)
+            if stage == "verification":
+                result["verification"] = issue.details()
+            else:
+                result["diffStatus"] = issue.details()
+        result["waitedMs"] = int((time.monotonic() - t0) * 1000)
+        result["timings"]["verificationMs"] = result["waitedMs"]
+        if result["verified"] is False:
+            result["hint"] = "输入框内容与请求文本不一致，请检查当前内容。"
+        elif result["verified"] is None:
+            result["hint"] = "无法独立读取输入结果，请先检查当前输入框，勿自动重复输入。"
+    result["timings"]["totalMs"] = int((time.monotonic() - started) * 1000)
     return json.dumps(result, ensure_ascii=False)
 
 
-@named_tool()
 async def press_key(
     password: str,
     key: str,
@@ -2501,13 +2709,12 @@ async def press_key(
     device_id: str | None = None,
     timeoutMs: int = 2000,
 ) -> str:
-    """按系统键: back / home / recents / notifications / quick_settings / power。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。"""
-    if key not in ("back", "home", "recents", "notifications", "quick_settings", "power"):
-        raise ToolError("key 必须是 back / home / recents / notifications / quick_settings / power")
+    """按系统键: back / home / recents / notifications / quick_settings / power / enter。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。"""
+    if key not in ("back", "home", "recents", "notifications", "quick_settings", "power", "enter"):
+        raise ToolError("key 必须是 back / home / recents / notifications / quick_settings / power / enter")
     return await _act(password, device_id, "press_key", {"key": key}, diffParts, timeoutMs=timeoutMs)
 
 
-@named_tool()
 async def open_app(
     password: str,
     packageName: str,
@@ -2544,7 +2751,6 @@ async def open_app(
     )
 
 
-@named_tool()
 async def close_app(
     password: str,
     packageName: str,
@@ -2567,7 +2773,6 @@ async def close_app(
     )
 
 
-@named_tool()
 async def show_prompt(password: str, message: str, device_id: str | None = None) -> str:
     """在手机上弹一条提示。"""
     return await _call(password, device_id, "show_prompt", {"message": message})
@@ -2584,6 +2789,10 @@ async def take_screenshot(
     """截取当前屏幕图片。传 bounds (如 "[622,484][922,584]") 截局部区域；不传则截整屏。scale 为缩放比例(0.1-1.0)，quality 为 JPEG 质量(1-100)。"""
     eff_scale = 1.0 if bounds else scale
     img, fmt, _meta = await _capture(password, device_id, scale=eff_scale, quality=quality)
+    return _screenshot_result(img, bounds, quality)
+
+
+def _screenshot_result(img, bounds: str | None, quality: int) -> Image:
     if bounds:
         r = _rect(bounds)
         if r:
@@ -2697,7 +2906,6 @@ def _jpeg_bytes(img: PILImage.Image, quality: int = 90) -> bytes:
     return buf.getvalue()
 
 
-@named_tool()
 async def grid_action(
     password: str,
     action: str,
@@ -2745,13 +2953,15 @@ async def grid_action(
         return _draw_grid_overlay(img, rows, cols, highlight_block=highlight, region=reg)
 
     def _grid_meta(reg: list[float], kind: str) -> str:
+        cell_width = (reg[2] - reg[0]) / cols
+        cell_height = (reg[3] - reg[1]) / rows
         centers = []
         for b in range(1, total + 1):
             r, c = divmod(b - 1, cols)
             centers.append(
                 {
                     "id": b,
-                    "deviceCenter": [round(reg[0] + (c + 0.5) * bw, 1), round(reg[1] + (r + 0.5) * bh, 1)],
+                    "deviceCenter": [round(reg[0] + (c + 0.5) * cell_width, 1), round(reg[1] + (r + 0.5) * cell_height, 1)],
                 }
             )
         return json.dumps(
@@ -2761,7 +2971,7 @@ async def grid_action(
                 "screen": [int(W), int(H)],
                 "grid": f"{rows}x{cols}",
                 "blocks": centers,
-                "hint": "tap 用 block_id 即可, 坐标已算好; 想更精细就先 zoom 某一号再看新图",
+                "hint": "使用 run_sequence 的 grid_action 步骤传 action=tap 与 block_id；更精细定位可先 zoom",
             },
             ensure_ascii=False,
         )
@@ -3134,6 +3344,58 @@ async def pull_file(
     }
     return json.dumps(out, ensure_ascii=False)
 
+
+
+_sequence_tool_functions = {name: globals()[name] for name in (
+    "tap", "swipe_direction", "swipe_coordinates", "input_text", "press_key", "open_app", "close_app",
+    "take_screenshot", "type_into", "scroll_action", "wait_for", "show_prompt", "grid_action")}
+
+from sequence_runner import create_step_type
+SequenceStep = create_step_type(_sequence_tool_functions)
+
+
+def _register_grid_query():
+    signature = inspect.signature(grid_action, eval_str=True)
+
+    @functools.wraps(grid_action)
+    async def query(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        if bound.arguments.get("action") not in {"preview", "zoom"}:
+            raise ToolError("grid_action 仅支持 preview/zoom；点击请使用 run_sequence 的 grid_action 步骤")
+        return await grid_action(*args, **kwargs)
+
+    query.__signature__ = signature.replace(parameters=[p.replace(annotation=Literal["preview", "zoom"])
+        if p.name == "action" else p for p in signature.parameters.values()])
+    query.__annotations__ = {p.name: p.annotation for p in query.__signature__.parameters.values()}
+    query.__doc__ = "查看网格或放大区域，仅支持preview/zoom。点击请放入run_sequence的grid_action步骤。"
+    named_tool()(query)
+
+
+_register_grid_query()
+
+
+@named_tool()
+async def run_sequence(
+    password: str,
+    steps: Annotated[list[SequenceStep], Field(min_length=1, max_length=50)],
+    device_id: str | None = None,
+    intervalMs: Annotated[int, Field(ge=0, le=5000, strict=True)] = 100,
+    diffMode: Literal["final", "none", "each"] = "final",
+    stopOnError: Annotated[bool, Field(strict=True)] = True,
+) -> list:
+    """串行执行1–50步。steps=[{tool:"tap",args:{x:100,y:200}},...]，参数与直接工具一致。
+
+    密码/客户端名称仅由外层提供；执行前完整校验。支持 tap、swipe_direction、swipe_coordinates、
+    input_text、type_into、press_key、open_app、close_app、take_screenshot、scroll_action、wait_for，
+    show_prompt、grid_action，以及 wait(args={durationMs:0..15000})。intervalMs=0..5000，默认100，仅相邻非wait步骤间等待。
+    diffMode=final/none/each，分别在序列前后/不额外/每步观察；type_into保留独立验证。
+    最低App42，兼容的连续操作合并下发；断线或结果未知绝不重放操作。
+    返回JSON汇总和截图image内容，失败保留已确认执行结果；stopOnError=false可继续业务失败步骤。
+    """
+    from sequence_runner import execute
+    steps = [step.model_dump() if hasattr(step, "model_dump") else step for step in steps]
+    return await execute(sys.modules[__name__], password, steps, device_id, intervalMs, diffMode, stopOnError)
 
 
 @mcp.custom_route("/health", methods=["GET"])

@@ -17,24 +17,32 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Base64
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.controlMyPhone.screenshot.ScreenshotException
+import com.controlMyPhone.screenshot.encodeScreenshot
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import com.controlMyPhone.model.UiNodeDto
 import com.controlMyPhone.model.UiTreeResult
 import com.controlMyPhone.ui.overlay.LayoutBoundsHighlightManager
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 
 data class ActionResult(
@@ -50,7 +58,9 @@ data class ScreenshotData(
     val height: Int,
     val originalWidth: Int,
     val originalHeight: Int,
-    val scaleRatio: Float
+    val scaleRatio: Float,
+    val backend: String = "accessibility",
+    val containsSecureLayers: Boolean = false
 )
 
 data class ShellResult(
@@ -67,6 +77,9 @@ class ControlAccessibilityService : AccessibilityService() {
     private val keyboardHandler = Handler(Looper.getMainLooper())
     private val keyboardOperations = mutableSetOf<Any>()
     private var keyboardPreparation: CompletableDeferred<KeyboardPreparation>? = null
+    private var keyboardRestoration: CompletableDeferred<Unit>? = null
+    private var keyboardRecoveryPending = false
+    private val keyboardRecoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     companion object {
         private const val TAG = "ControlA11yService"
@@ -96,6 +109,7 @@ class ControlAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         restoreSoftKeyboard() // 服务销毁时立刻解除软键盘隐抑
+        keyboardRecoveryScope.cancel()
         super.onDestroy()
         if (instance == this) {
             instance = null
@@ -104,13 +118,14 @@ class ControlAccessibilityService : AccessibilityService() {
     }
 
     // =========================================================================
-    // 按次收起软键盘及恢复自动输入
-    // 使用系统正常隐藏流程，等待输入法动画结束；连接和空闲期间保持自动输入模式。
+    // 按次屏蔽软键盘及恢复自动输入；不通过返回键收起输入法。
     // =========================================================================
 
-    /** 每次远程 UI 操作前按需收起键盘，结束、失败或取消后保持自动输入模式。 */
+    /** 按次屏蔽远程界面操作期间的输入法，最后一个操作结束后恢复自动输入。 */
     suspend fun <T> withSoftKeyboardSuppressed(block: suspend (KeyboardPreparation) -> T): T =
         withContext(Dispatchers.Main.immediate) {
+            // An old operation's recovery must finish before a new operation acquires HIDDEN.
+            while (keyboardRestoration != null) keyboardRestoration?.await()
             val firstOperation = keyboardOperations.isEmpty()
             val preparation = keyboardPreparation ?: CompletableDeferred<KeyboardPreparation>().also {
                 keyboardPreparation = it
@@ -120,13 +135,10 @@ class ControlAccessibilityService : AccessibilityService() {
             try {
                 if (firstOperation) {
                     val visible = isSoftKeyboardVisible()
-                    // 用系统正常收起流程清除 IME 可见请求，不写入持久 HIDDEN 策略。
+                    keyboardRecoveryPending = true
+                    requestKeyboardMode(SHOW_MODE_HIDDEN)
                     if (visible) {
                         val deadline = SystemClock.uptimeMillis() + 2000L
-                        awaitKeyboardReadyToDismiss(deadline)
-                        if (isSoftKeyboardVisible()) {
-                            check(performGlobalAction(GLOBAL_ACTION_BACK)) { "无法收起键盘，已取消操作" }
-                        }
                         awaitKeyboardHiddenAndStable(deadline)
                     }
                     preparation.complete(KeyboardPreparation(visible))
@@ -141,10 +153,52 @@ class ControlAccessibilityService : AccessibilityService() {
                 // 使用独立令牌，避免断线前的旧操作释放重连后的新操作。
                 if (keyboardOperations.remove(operation) && keyboardOperations.isEmpty()) {
                     keyboardPreparation = null
-                    setSoftKeyboardMode(SHOW_MODE_AUTO)
+                    restoreKeyboardMode()
                 }
             }
         }
+
+    private suspend fun requestKeyboardMode(mode: Int) {
+        val controller = softKeyboardController
+        val changed = CompletableDeferred<Unit>()
+        val listener = SoftKeyboardController.OnShowModeChangedListener { source, value ->
+            if (value == mode && runCatching { source.showMode }.getOrNull() == mode) changed.complete(Unit)
+        }
+        controller.addOnShowModeChangedListener(listener, keyboardHandler)
+        try {
+            val already = controller.showMode == mode
+            check(setSoftKeyboardMode(mode)) { "无法设置输入法屏蔽状态，已取消操作" }
+            if (!already) withTimeout(400) { changed.await() }
+            // The accessibility callback and IMMS settings observer are separate consumers.
+            // Allow a frame for policy propagation before UI input or the next transition.
+            if (Build.VERSION.SDK_INT >= 37) delay(32)
+        } finally {
+            controller.removeOnShowModeChangedListener(listener)
+        }
+    }
+
+    private suspend fun restoreKeyboardMode() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        keyboardRestoration?.let { it.await(); return@withContext }
+        val finished = CompletableDeferred<Unit>()
+        keyboardRestoration = finished
+        try {
+            requestKeyboardMode(SHOW_MODE_AUTO)
+            if (Build.VERSION.SDK_INT >= 37) {
+                // Android 17 can retain a denied IME-show request in the client's InsetsController.
+                // Reasserting suppression after AUTO makes the system issue a fresh hide to that
+                // same window, clearing the request without Back, blur, or switching activities.
+                requestKeyboardMode(SHOW_MODE_HIDDEN)
+                requestKeyboardMode(SHOW_MODE_AUTO)
+            }
+            keyboardRecoveryPending = false
+        } catch (error: Exception) {
+            Log.e(TAG, "Keyboard mode recovery failed", error)
+        } finally {
+            setSoftKeyboardMode(SHOW_MODE_AUTO)
+            if (keyboardRestoration === finished) keyboardRestoration = null
+            finished.complete(Unit)
+        }
+    }
 
     private fun setSoftKeyboardMode(mode: Int): Boolean =
         try {
@@ -159,24 +213,6 @@ class ControlAccessibilityService : AccessibilityService() {
     fun isSoftKeyboardVisible(): Boolean = windows.any {
         it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
             Rect().also(it::getBoundsInScreen).let { rect -> !rect.isEmpty }
-    }
-
-    private suspend fun awaitKeyboardReadyToDismiss(deadline: Long) {
-        val observedAt = SystemClock.uptimeMillis()
-        val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        val transitionWindowMs = (500L * scale.coerceAtLeast(1f)).toLong()
-        while (isSoftKeyboardVisible()) {
-            val now = SystemClock.uptimeMillis()
-            val changedAt = if (Build.VERSION.SDK_INT >= 34) {
-                windows.filter {
-                    it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                        (it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused)
-                }.maxOfOrNull { it.transitionTimeMillis }?.takeIf { it > 0 } ?: observedAt
-            } else observedAt
-            if (now - changedAt >= transitionWindowMs) return
-            check(now < deadline) { "键盘显示动画尚未完成，已取消操作，请稍后重试" }
-            delay(32)
-        }
     }
 
     private suspend fun awaitKeyboardHiddenAndStable(deadline: Long) {
@@ -238,10 +274,16 @@ class ControlAccessibilityService : AccessibilityService() {
             keyboardHandler.post { restoreSoftKeyboard() }
             return
         }
+        val recovering = keyboardRecoveryPending || keyboardOperations.isNotEmpty() || keyboardPreparation != null ||
+            runCatching { softKeyboardController.showMode }.getOrDefault(SHOW_MODE_AUTO) != SHOW_MODE_AUTO
         keyboardOperations.clear()
         keyboardPreparation?.completeExceptionally(IllegalStateException("键盘操作已取消"))
         keyboardPreparation = null
+        if (keyboardRestoration != null) return // The in-flight recovery already owns its transitions.
         setSoftKeyboardMode(SHOW_MODE_AUTO)
+        if (recovering && keyboardRestoration == null) {
+            keyboardRecoveryScope.launch { restoreKeyboardMode() }
+        }
     }
 
     // =========================================================================
@@ -678,7 +720,12 @@ class ControlAccessibilityService : AccessibilityService() {
         endClass: String? = null,
         endBounds: String? = null
     ): ActionResult = withContext(Dispatchers.Main) {
-        val windowRoots = getWindowRoots()
+        val needsNodes = !startText.isNullOrBlank() || !startId.isNullOrBlank() || !startBounds.isNullOrBlank() ||
+            !endText.isNullOrBlank() || !endId.isNullOrBlank() || !endBounds.isNullOrBlank()
+        val windowRoots = if (needsNodes) getWindowRoots() else emptyList()
+        if (needsNodes && windowRoots.isEmpty()) {
+            return@withContext ActionResult(false, "未获取到控件树，无法定位滑动目标")
+        }
 
         // 查找起点组件与终点组件 (从最顶层 Window 开始搜寻)
         var startNode: AccessibilityNodeInfo? = null
@@ -956,14 +1003,15 @@ class ControlAccessibilityService : AccessibilityService() {
         }
 
         if (targetNode != null) {
-            // 步骤 1：先对输入框中心执行真实手势 Tap 点击，确保 WebView / H5 输入框获取真实焦点
-            val rect = Rect()
-            try { targetNode.getBoundsInScreen(rect) } catch (e: Exception) { }
-            if (rect.width() > 0 && rect.height() > 0) {
-                dispatchTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+            // 已有输入焦点时直接写入；再次点击/聚焦会重新唤起刚收起的输入法。
+            if (!targetNode.isFocused) {
+                val rect = Rect()
+                try { targetNode.getBoundsInScreen(rect) } catch (e: Exception) { }
+                if (rect.width() > 0 && rect.height() > 0) {
+                    dispatchTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+                }
+                try { targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (e: Exception) { }
             }
-
-            try { targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (e: Exception) { }
 
             // 步骤 2：使用 ACTION_SET_TEXT 填入文本
             val arguments = Bundle().apply {
@@ -986,7 +1034,9 @@ class ControlAccessibilityService : AccessibilityService() {
             }
 
             // 读取输入后的实际文本
-            val actualText = try { targetNode.text?.toString() ?: textToInput } catch (e: Exception) { textToInput }
+            val actualText = try {
+                if (targetNode.refresh()) targetNode.text?.toString() else null
+            } catch (e: Exception) { null }
 
             try { targetNode.recycle() } catch (e: Exception) { }
             for (r in windowRoots) { try { r.recycle() } catch (e: Exception) { } }
@@ -997,7 +1047,8 @@ class ControlAccessibilityService : AccessibilityService() {
             }
 
             return@withContext if (success) {
-                ActionResult(true, "成功填入文本 '$textToInput' (实际框内文本: '$actualText')", extraData = resultData)
+                ActionResult(true, if (actualText != null) "成功填入文本 '$textToInput' (实际框内文本: '$actualText')"
+                    else "已执行文本输入（无法读取输入框内容）", extraData = resultData)
             } else {
                 ActionResult(false, "找到输入框，但 ACTION_SET_TEXT 与 剪贴板粘贴 均未生效", extraData = resultData)
             }
@@ -1111,7 +1162,31 @@ class ControlAccessibilityService : AccessibilityService() {
     // 系统按键触发
     // =========================================================================
 
+    private fun pressEnter(): ActionResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return ActionResult(false, "回车操作需要 Android 11 或更高版本")
+        }
+        val roots = getWindowRoots()
+        try {
+            for (root in roots) {
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: continue
+                try {
+                    if (!focused.isEnabled || !focused.isEditable) continue
+                    val accepted = focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    return if (accepted) ActionResult(true, "已向当前输入框发送回车／提交动作")
+                    else ActionResult(false, "当前输入框不支持回车／提交动作")
+                } finally {
+                    focused.recycle()
+                }
+            }
+            return ActionResult(false, "没有找到已聚焦的可编辑输入框，请先聚焦输入框")
+        } finally {
+            roots.forEach { it.recycle() }
+        }
+    }
+
     fun pressKey(key: String): ActionResult {
+        if (key.equals("enter", ignoreCase = true)) return pressEnter()
         val action = when (key.lowercase()) {
             "back", "return" -> GLOBAL_ACTION_BACK
             "home", "desktop" -> GLOBAL_ACTION_HOME
@@ -1145,87 +1220,50 @@ class ControlAccessibilityService : AccessibilityService() {
     suspend fun takeScreenshotCompressed(
         maxWidth: Int = 1280,
         quality: Int = 60
-    ): ScreenshotData? = withContext(Dispatchers.Main) {
+    ): ScreenshotData = withContext(Dispatchers.Main) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            Log.e(TAG, "takeScreenshot requires Android 11 (API 30) or higher.")
-            return@withContext null
+            throw ScreenshotException("ACCESSIBILITY_UNSUPPORTED", "Android 11 以下不支持无障碍截图，正在尝试 Root")
         }
-
-        val deferred = CompletableDeferred<Bitmap?>()
-        val executor = Executor { command -> command.run() }
-
-        try {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                executor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshotResult: ScreenshotResult) {
-                        try {
-                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(
-                                screenshotResult.hardwareBuffer,
-                                screenshotResult.colorSpace
-                            )
-                            screenshotResult.hardwareBuffer.close()
-                            val softwareBitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                            deferred.complete(softwareBitmap)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to process screenshot hardware buffer: ${e.message}", e)
-                            deferred.complete(null)
+        val raw = withTimeoutOrNull(3500) {
+            suspendCancellableCoroutine<Bitmap> { continuation ->
+                try {
+                    takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Executor { it.run() }, object : TakeScreenshotCallback {
+                        override fun onSuccess(result: ScreenshotResult) {
+                            var hardware: Bitmap? = null
+                            try {
+                                if (!continuation.isActive) return
+                                hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                                val bitmap = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                                    ?: throw IllegalStateException("Cannot read screenshot buffer")
+                                continuation.resume(bitmap) { _, resource, _ -> resource.recycle() }
+                            } catch (error: Exception) {
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(
+                                    ScreenshotException("ACCESSIBILITY_CAPTURE_FAILED", "无障碍截图缓冲区读取失败：${error.message}")))
+                            } finally {
+                                hardware?.recycle()
+                                result.hardwareBuffer.close()
+                            }
                         }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        Log.e(TAG, "takeScreenshot failed with error code: $errorCode")
-                        deferred.complete(null)
-                    }
+                        override fun onFailure(errorCode: Int) {
+                            if (continuation.isActive) continuation.resumeWith(Result.failure(ScreenshotException(
+                                if (errorCode == 6) "ACCESSIBILITY_SECURE_WINDOW" else "ACCESSIBILITY_ERROR_$errorCode",
+                                "无障碍截图失败（系统错误码 $errorCode）")))
+                        }
+                    })
+                } catch (error: Exception) {
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(
+                        ScreenshotException("ACCESSIBILITY_CAPTURE_FAILED", "无障碍截图异常：${error.message}")))
                 }
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "takeScreenshot API exception: ${e.message}", e)
-            return@withContext null
-        }
-
-        val rawBitmap = deferred.await() ?: return@withContext null
-        return@withContext try {
-            val origWidth = rawBitmap.width
-            val origHeight = rawBitmap.height
-
-            val targetWidth: Int
-            val targetHeight: Int
-            val scaleRatio: Float
-
-            if (origWidth > maxWidth && maxWidth > 0) {
-                scaleRatio = maxWidth.toFloat() / origWidth.toFloat()
-                targetWidth = maxWidth
-                targetHeight = (origHeight * scaleRatio).toInt()
-            } else {
-                scaleRatio = 1.0f
-                targetWidth = origWidth
-                targetHeight = origHeight
             }
-
-            val finalBitmap = if (scaleRatio < 1.0f) {
-                Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true)
-            } else {
-                rawBitmap
-            }
-
-            val outputStream = ByteArrayOutputStream()
-            finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 100), outputStream)
-            val byteArray = outputStream.toByteArray()
-            val base64Str = Base64.encodeToString(byteArray, Base64.NO_WRAP)
-
-            ScreenshotData(
-                base64Image = base64Str,
-                width = targetWidth,
-                height = targetHeight,
-                originalWidth = origWidth,
-                originalHeight = origHeight,
-                scaleRatio = scaleRatio
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Base64 encoding/compression exception: ${e.message}", e)
-            null
+        } ?: throw ScreenshotException("ACCESSIBILITY_TIMEOUT", "无障碍截图超时")
+        try {
+            encodeScreenshot(raw, maxWidth, quality)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw ScreenshotException("ACCESSIBILITY_ENCODE_FAILED", "截图编码失败：${error.message}")
+        } finally {
+            if (!raw.isRecycled) raw.recycle()
         }
     }
 }

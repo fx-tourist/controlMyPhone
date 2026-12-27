@@ -53,6 +53,7 @@ data class HeartbeatMessage(
 
 // 命令类型常量
 object CommandActions {
+    const val RUN_SEQUENCE = "run_sequence"
     const val CLICK_NODE = "click_node"
     const val SWIPE_DIRECTION = "swipe_direction"
     const val SWIPE_COORDINATES = "swipe_coordinates"

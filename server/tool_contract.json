@@ -1,25 +1,12 @@
 {
   "tools": {
-    "close_app": {
+    "list_devices": {
+      "properties": {},
+      "title": "list_devicesArguments",
+      "type": "object"
+    },
+    "request_device_authorization": {
       "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "packageName": {
-          "title": "Packagename",
-          "type": "string"
-        },
-        "force": {
-          "default": true,
-          "title": "Force",
-          "type": "boolean"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
         "client_name": {
           "anyOf": [
             {
@@ -32,18 +19,37 @@
           "default": null,
           "title": "Client Name"
         },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
+        "ttlSeconds": {
+          "default": 120,
+          "title": "Ttlseconds",
+          "type": "integer"
+        },
+        "retry": {
+          "default": false,
+          "title": "Retry",
+          "type": "boolean"
+        }
+      },
+      "title": "request_device_authorizationArguments",
+      "type": "object"
+    },
+    "get_device_authorization": {
+      "properties": {
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "waitTimeoutMs": {
+          "default": 0,
+          "title": "Waittimeoutms",
           "type": "integer"
         }
       },
       "required": [
-        "password",
-        "packageName"
+        "request_id"
       ],
-      "type": "object",
-      "title": "close_appArguments"
+      "title": "get_device_authorizationArguments",
+      "type": "object"
     },
     "diff_tree": {
       "properties": {
@@ -87,26 +93,55 @@
       "required": [
         "password"
       ],
-      "type": "object",
-      "title": "diff_treeArguments"
+      "title": "diff_treeArguments",
+      "type": "object"
     },
-    "get_device_authorization": {
+    "take_screenshot": {
       "properties": {
-        "request_id": {
-          "title": "Request Id",
+        "password": {
+          "title": "Password",
           "type": "string"
         },
-        "waitTimeoutMs": {
-          "default": 0,
-          "title": "Waittimeoutms",
+        "bounds": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bounds"
+        },
+        "scale": {
+          "default": 0.5,
+          "title": "Scale",
+          "type": "number"
+        },
+        "quality": {
+          "default": 80,
+          "title": "Quality",
           "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
         }
       },
       "required": [
-        "request_id"
+        "password"
       ],
-      "type": "object",
-      "title": "get_device_authorizationArguments"
+      "title": "take_screenshotArguments",
+      "type": "object"
     },
     "get_installed_apps": {
       "properties": {
@@ -130,8 +165,100 @@
       "required": [
         "password"
       ],
-      "type": "object",
-      "title": "get_installed_appsArguments"
+      "title": "get_installed_appsArguments",
+      "type": "object"
+    },
+    "shell_command": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "useRoot": {
+          "default": false,
+          "title": "Useroot",
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "default": 10000,
+          "title": "Timeoutms",
+          "type": "integer"
+        },
+        "isBackground": {
+          "default": false,
+          "title": "Isbackground",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "command"
+      ],
+      "title": "shell_commandArguments",
+      "type": "object"
+    },
+    "run_task": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "taskName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taskname"
+        },
+        "useRoot": {
+          "default": false,
+          "title": "Useroot",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "command"
+      ],
+      "title": "run_taskArguments",
+      "type": "object"
     },
     "get_task": {
       "properties": {
@@ -165,8 +292,8 @@
         "password",
         "taskName"
       ],
-      "type": "object",
-      "title": "get_taskArguments"
+      "title": "get_taskArguments",
+      "type": "object"
     },
     "get_task_list": {
       "properties": {
@@ -190,8 +317,118 @@
       "required": [
         "password"
       ],
-      "type": "object",
-      "title": "get_task_listArguments"
+      "title": "get_task_listArguments",
+      "type": "object"
+    },
+    "kill_task": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "taskName": {
+          "title": "Taskname",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "taskName"
+      ],
+      "title": "kill_taskArguments",
+      "type": "object"
+    },
+    "push_file": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "remotePath": {
+          "title": "Remotepath",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "isBase64": {
+          "default": false,
+          "title": "Isbase64",
+          "type": "boolean"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "remotePath",
+        "content"
+      ],
+      "title": "push_fileArguments",
+      "type": "object"
+    },
+    "pull_file": {
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "remotePath": {
+          "title": "Remotepath",
+          "type": "string"
+        },
+        "asBase64": {
+          "default": false,
+          "title": "Asbase64",
+          "type": "boolean"
+        },
+        "maxBytes": {
+          "default": 1048576,
+          "title": "Maxbytes",
+          "type": "integer"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Name"
+        }
+      },
+      "required": [
+        "password",
+        "remotePath"
+      ],
+      "title": "pull_fileArguments",
+      "type": "object"
     },
     "grid_action": {
       "properties": {
@@ -200,6 +437,10 @@
           "type": "string"
         },
         "action": {
+          "enum": [
+            "preview",
+            "zoom"
+          ],
           "title": "Action",
           "type": "string"
         },
@@ -270,598 +511,1250 @@
         "password",
         "action"
       ],
-      "type": "object",
-      "title": "grid_actionArguments"
+      "title": "grid_actionArguments",
+      "type": "object"
     },
-    "input_text": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "text": {
-          "title": "Text",
-          "type": "string"
-        },
-        "targetText": {
-          "anyOf": [
-            {
+    "run_sequence": {
+      "$defs": {
+        "SequenceStep_close_app": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "close_app",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_close_app"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Targettext"
+          "title": "SequenceStep_close_app",
+          "type": "object"
         },
-        "targetId": {
-          "anyOf": [
-            {
+        "SequenceStep_grid_action": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "grid_action",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_grid_action"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Targetid"
+          "title": "SequenceStep_grid_action",
+          "type": "object"
         },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_input_text": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "input_text",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_input_text"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "text"
-      ],
-      "type": "object",
-      "title": "input_textArguments"
-    },
-    "kill_task": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "SequenceStep_input_text",
+          "type": "object"
         },
-        "taskName": {
-          "title": "Taskname",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_open_app": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "open_app",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_open_app"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "taskName"
-      ],
-      "type": "object",
-      "title": "kill_taskArguments"
-    },
-    "list_devices": {
-      "properties": {},
-      "type": "object",
-      "title": "list_devicesArguments"
-    },
-    "open_app": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "SequenceStep_open_app",
+          "type": "object"
         },
-        "packageName": {
-          "title": "Packagename",
-          "type": "string"
-        },
-        "wait": {
-          "default": true,
-          "title": "Wait",
-          "type": "boolean"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_press_key": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "press_key",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_press_key"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "packageName"
-      ],
-      "type": "object",
-      "title": "open_appArguments"
-    },
-    "press_key": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "SequenceStep_press_key",
+          "type": "object"
         },
-        "key": {
-          "title": "Key",
-          "type": "string"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_scroll_action": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "scroll_action",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_scroll_action"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Client Name"
+          "title": "SequenceStep_scroll_action",
+          "type": "object"
         },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "password",
-        "key"
-      ],
-      "type": "object",
-      "title": "press_keyArguments"
-    },
-    "pull_file": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "remotePath": {
-          "title": "Remotepath",
-          "type": "string"
-        },
-        "asBase64": {
-          "default": false,
-          "title": "Asbase64",
-          "type": "boolean"
-        },
-        "maxBytes": {
-          "default": 1048576,
-          "title": "Maxbytes",
-          "type": "integer"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_show_prompt": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "show_prompt",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_show_prompt"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "remotePath"
-      ],
-      "type": "object",
-      "title": "pull_fileArguments"
-    },
-    "push_file": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "SequenceStep_show_prompt",
+          "type": "object"
         },
-        "remotePath": {
-          "title": "Remotepath",
-          "type": "string"
-        },
-        "content": {
-          "title": "Content",
-          "type": "string"
-        },
-        "isBase64": {
-          "default": false,
-          "title": "Isbase64",
-          "type": "boolean"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_swipe_coordinates": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "swipe_coordinates",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_swipe_coordinates"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "remotePath",
-        "content"
-      ],
-      "type": "object",
-      "title": "push_fileArguments"
-    },
-    "request_device_authorization": {
-      "properties": {
-        "client_name": {
-          "anyOf": [
-            {
+          "title": "SequenceStep_swipe_coordinates",
+          "type": "object"
+        },
+        "SequenceStep_swipe_direction": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "swipe_direction",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_swipe_direction"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Client Name"
+          "title": "SequenceStep_swipe_direction",
+          "type": "object"
         },
-        "ttlSeconds": {
-          "default": 120,
-          "title": "Ttlseconds",
-          "type": "integer"
-        },
-        "retry": {
-          "default": false,
-          "title": "Retry",
-          "type": "boolean"
-        }
-      },
-      "type": "object",
-      "title": "request_device_authorizationArguments"
-    },
-    "run_task": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "command": {
-          "title": "Command",
-          "type": "string"
-        },
-        "taskName": {
-          "anyOf": [
-            {
+        "SequenceStep_take_screenshot": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "take_screenshot",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_take_screenshot"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Taskname"
+          "title": "SequenceStep_take_screenshot",
+          "type": "object"
         },
-        "useRoot": {
-          "default": false,
-          "title": "Useroot",
-          "type": "boolean"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "SequenceStep_tap": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "tap",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_tap"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "command"
-      ],
-      "type": "object",
-      "title": "run_taskArguments"
-    },
-    "scroll_action": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "SequenceStep_tap",
+          "type": "object"
         },
-        "direction": {
-          "default": "up",
-          "title": "Direction",
-          "type": "string"
-        },
-        "targetText": {
-          "anyOf": [
-            {
+        "SequenceStep_type_into": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "type_into",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_type_into"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Targettext"
+          "title": "SequenceStep_type_into",
+          "type": "object"
         },
-        "targetDesc": {
-          "anyOf": [
-            {
+        "SequenceStep_wait": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "wait",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_wait"
             }
+          },
+          "required": [
+            "tool",
+            "args"
           ],
-          "default": null,
-          "title": "Targetdesc"
+          "title": "SequenceStep_wait",
+          "type": "object"
         },
-        "targetId": {
-          "anyOf": [
-            {
+        "SequenceStep_wait_for": {
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "const": "wait_for",
+              "title": "Tool",
               "type": "string"
             },
-            {
-              "type": "null"
+            "args": {
+              "$ref": "#/$defs/Sequence_wait_for"
             }
+          },
+          "required": [
+            "tool"
           ],
-          "default": null,
-          "title": "Targetid"
+          "title": "SequenceStep_wait_for",
+          "type": "object"
         },
-        "targetClassName": {
-          "anyOf": [
-            {
+        "Sequence_close_app": {
+          "additionalProperties": false,
+          "description": "关闭应用。force=true(默认)强杀；false 软关闭。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。",
+          "properties": {
+            "packageName": {
+              "title": "Packagename",
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Targetclassname"
-        },
-        "clickOnFound": {
-          "default": true,
-          "title": "Clickonfound",
-          "type": "boolean"
-        },
-        "clickMethod": {
-          "default": "auto",
-          "title": "Clickmethod",
-          "type": "string"
-        },
-        "collectContent": {
-          "default": false,
-          "title": "Collectcontent",
-          "type": "boolean"
-        },
-        "collectFilter": {
-          "default": "all",
-          "title": "Collectfilter",
-          "type": "string"
-        },
-        "containerBounds": {
-          "anyOf": [
-            {
+            "force": {
+              "default": true,
+              "title": "Force",
+              "type": "boolean"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
               "type": "string"
             },
-            {
-              "type": "null"
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
             }
+          },
+          "required": [
+            "packageName"
           ],
-          "default": null,
-          "title": "Containerbounds"
+          "title": "Sequence_close_app",
+          "type": "object"
         },
-        "timeoutSeconds": {
-          "default": 5.0,
-          "title": "Timeoutseconds",
-          "type": "number"
-        },
-        "distanceRatio": {
-          "default": 0.4,
-          "title": "Distanceratio",
-          "type": "number"
-        },
-        "durationMs": {
-          "default": 300,
-          "title": "Durationms",
-          "type": "integer"
-        },
-        "pauseMs": {
-          "default": 150,
-          "title": "Pausems",
-          "type": "integer"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "Sequence_grid_action": {
+          "additionalProperties": false,
+          "description": "网格辅助定位操作。action: preview(查看网格) | zoom(放大指定块) | tap(点击指定块中心)。region 为区域坐标 [l,t,r,b]，rows/cols 默认 4x4。",
+          "properties": {
+            "action": {
+              "enum": [
+                "preview",
+                "grid",
+                "show",
+                "zoom",
+                "crop",
+                "magnify",
+                "tap",
+                "click"
+              ],
+              "title": "Action",
               "type": "string"
             },
-            {
-              "type": "null"
+            "block_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Block Id"
+            },
+            "region": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Region"
+            },
+            "rows": {
+              "default": 4,
+              "title": "Rows",
+              "type": "integer"
+            },
+            "cols": {
+              "default": 4,
+              "title": "Cols",
+              "type": "integer"
+            },
+            "maxWidth": {
+              "default": 1280,
+              "title": "Maxwidth",
+              "type": "integer"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
             }
+          },
+          "required": [
+            "action"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "scroll_actionArguments"
-    },
-    "shell_command": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "Sequence_grid_action",
+          "type": "object"
         },
-        "command": {
-          "title": "Command",
-          "type": "string"
-        },
-        "useRoot": {
-          "default": false,
-          "title": "Useroot",
-          "type": "boolean"
-        },
-        "timeoutMs": {
-          "default": 10000,
-          "title": "Timeoutms",
-          "type": "integer"
-        },
-        "isBackground": {
-          "default": false,
-          "title": "Isbackground",
-          "type": "boolean"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "Sequence_input_text": {
+          "additionalProperties": false,
+          "description": "把文字写进当前焦点输入框(或 targetText/targetId 指定的目标)。",
+          "properties": {
+            "text": {
+              "title": "Text",
               "type": "string"
             },
-            {
-              "type": "null"
+            "targetText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targettext"
+            },
+            "targetId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targetid"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
             }
+          },
+          "required": [
+            "text"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "command"
-      ],
-      "type": "object",
-      "title": "shell_commandArguments"
-    },
-    "show_prompt": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "Sequence_input_text",
+          "type": "object"
         },
-        "message": {
-          "title": "Message",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
+        "Sequence_open_app": {
+          "additionalProperties": false,
+          "description": "按包名启动应用并切到前台(包名可用 get_installed_apps 查); wait=true 等前台真的切过去。",
+          "properties": {
+            "packageName": {
+              "title": "Packagename",
               "type": "string"
             },
-            {
-              "type": "null"
+            "wait": {
+              "default": true,
+              "title": "Wait",
+              "type": "boolean"
             }
+          },
+          "required": [
+            "packageName"
           ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password",
-        "message"
-      ],
-      "type": "object",
-      "title": "show_promptArguments"
-    },
-    "swipe_coordinates": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
+          "title": "Sequence_open_app",
+          "type": "object"
         },
-        "startX": {
-          "anyOf": [
-            {
+        "Sequence_press_key": {
+          "additionalProperties": false,
+          "description": "按系统键: back / home / recents / notifications / quick_settings / power / enter。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。",
+          "properties": {
+            "key": {
+              "enum": [
+                "back",
+                "home",
+                "recents",
+                "notifications",
+                "quick_settings",
+                "power",
+                "enter"
+              ],
+              "title": "Key",
+              "type": "string"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "title": "Sequence_press_key",
+          "type": "object"
+        },
+        "Sequence_scroll_action": {
+          "additionalProperties": false,
+          "description": "滑动查找并点击 / 纯滑动遍历 / 长表单内容收集。",
+          "properties": {
+            "direction": {
+              "default": "up",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ],
+              "title": "Direction",
+              "type": "string"
+            },
+            "targetText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targettext"
+            },
+            "targetDesc": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targetdesc"
+            },
+            "targetId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targetid"
+            },
+            "targetClassName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targetclassname"
+            },
+            "clickOnFound": {
+              "default": true,
+              "title": "Clickonfound",
+              "type": "boolean"
+            },
+            "clickMethod": {
+              "default": "auto",
+              "enum": [
+                "auto",
+                "tap",
+                "click"
+              ],
+              "title": "Clickmethod",
+              "type": "string"
+            },
+            "collectContent": {
+              "default": false,
+              "title": "Collectcontent",
+              "type": "boolean"
+            },
+            "collectFilter": {
+              "default": "all",
+              "enum": [
+                "all",
+                "inputs",
+                "options",
+                "texts"
+              ],
+              "title": "Collectfilter",
+              "type": "string"
+            },
+            "containerBounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Containerbounds"
+            },
+            "timeoutSeconds": {
+              "default": 5.0,
+              "title": "Timeoutseconds",
               "type": "number"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Startx"
-        },
-        "startY": {
-          "anyOf": [
-            {
+            "distanceRatio": {
+              "default": 0.4,
+              "title": "Distanceratio",
               "type": "number"
             },
-            {
-              "type": "null"
+            "durationMs": {
+              "default": 300,
+              "title": "Durationms",
+              "type": "integer"
+            },
+            "pauseMs": {
+              "default": 150,
+              "title": "Pausems",
+              "type": "integer"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
             }
-          ],
-          "default": null,
-          "title": "Starty"
+          },
+          "title": "Sequence_scroll_action",
+          "type": "object"
         },
-        "endX": {
-          "anyOf": [
-            {
+        "Sequence_show_prompt": {
+          "additionalProperties": false,
+          "description": "在手机上弹一条提示。",
+          "properties": {
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message"
+          ],
+          "title": "Sequence_show_prompt",
+          "type": "object"
+        },
+        "Sequence_swipe_coordinates": {
+          "additionalProperties": false,
+          "description": "按坐标滑动 / 控件间拖拽 / 长按拖动。timeoutMs 为操作后等待界面变动的超时毫秒数(默认 2000ms，发现变动立即返回)。",
+          "properties": {
+            "startX": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Startx"
+            },
+            "startY": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Starty"
+            },
+            "endX": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endx"
+            },
+            "endY": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endy"
+            },
+            "startText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Starttext"
+            },
+            "startId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Startid"
+            },
+            "startBounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Startbounds"
+            },
+            "endText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endtext"
+            },
+            "endId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endid"
+            },
+            "endBounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endbounds"
+            },
+            "durationMs": {
+              "default": 300,
+              "title": "Durationms",
+              "type": "integer"
+            },
+            "longPressMs": {
+              "default": 0,
+              "title": "Longpressms",
+              "type": "integer"
+            },
+            "pauseMs": {
+              "default": 100,
+              "title": "Pausems",
+              "type": "integer"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
+            }
+          },
+          "title": "Sequence_swipe_coordinates",
+          "type": "object"
+        },
+        "Sequence_swipe_direction": {
+          "additionalProperties": false,
+          "description": "按方向滑动(默认向上)，可限定在控件内(text/id/bounds)。timeoutMs 为操作后等待界面变动的超时毫秒数(默认 2000ms，发现变动立即返回)。",
+          "properties": {
+            "direction": {
+              "default": "up",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ],
+              "title": "Direction",
+              "type": "string"
+            },
+            "distanceRatio": {
+              "default": 0.5,
+              "title": "Distanceratio",
               "type": "number"
             },
-            {
-              "type": "null"
+            "durationMs": {
+              "default": 300,
+              "title": "Durationms",
+              "type": "integer"
+            },
+            "longPressMs": {
+              "default": 0,
+              "title": "Longpressms",
+              "type": "integer"
+            },
+            "pauseMs": {
+              "default": 100,
+              "title": "Pausems",
+              "type": "integer"
+            },
+            "startText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Starttext"
+            },
+            "startId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Startid"
+            },
+            "startBounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Startbounds"
+            },
+            "endText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endtext"
+            },
+            "endId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endid"
+            },
+            "endBounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Endbounds"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
             }
-          ],
-          "default": null,
-          "title": "Endx"
+          },
+          "title": "Sequence_swipe_direction",
+          "type": "object"
         },
-        "endY": {
-          "anyOf": [
-            {
+        "Sequence_take_screenshot": {
+          "additionalProperties": false,
+          "description": "截取当前屏幕图片。传 bounds (如 \"[622,484][922,584]\") 截局部区域；不传则截整屏。scale 为缩放比例(0.1-1.0)，quality 为 JPEG 质量(1-100)。",
+          "properties": {
+            "bounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Bounds"
+            },
+            "scale": {
+              "default": 0.5,
+              "title": "Scale",
               "type": "number"
             },
-            {
-              "type": "null"
+            "quality": {
+              "default": 80,
+              "title": "Quality",
+              "type": "integer"
             }
-          ],
-          "default": null,
-          "title": "Endy"
+          },
+          "title": "Sequence_take_screenshot",
+          "type": "object"
         },
-        "startText": {
+        "Sequence_tap": {
+          "additionalProperties": false,
+          "description": "点击屏幕控件或指定坐标；支持传 targets 列表依次连续点击并自动等待每次点击后界面稳定不再变化。",
+          "properties": {
+            "text": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Text"
+            },
+            "desc": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Desc"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id"
+            },
+            "bounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Bounds"
+            },
+            "x": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X"
+            },
+            "y": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Y"
+            },
+            "targets": {
+              "anyOf": [
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targets"
+            },
+            "durationMs": {
+              "default": 60,
+              "title": "Durationms",
+              "type": "integer"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
+            }
+          },
+          "title": "Sequence_tap",
+          "type": "object"
+        },
+        "Sequence_type_into": {
+          "additionalProperties": false,
+          "description": "聚焦输入框并输入文本，返回输入结果 (valueInBox/verified)。timeoutMs 为等待界面变动的超时毫秒数(默认 2000ms)。",
+          "properties": {
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "bounds": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Bounds"
+            },
+            "targetText": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targettext"
+            },
+            "targetId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Targetid"
+            },
+            "clickFirst": {
+              "default": true,
+              "title": "Clickfirst",
+              "type": "boolean"
+            },
+            "diffParts": {
+              "default": "added,changed",
+              "title": "Diffparts",
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "title": "Timeoutms",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "title": "Sequence_type_into",
+          "type": "object"
+        },
+        "Sequence_wait": {
+          "additionalProperties": false,
+          "properties": {
+            "durationMs": {
+              "maximum": 15000,
+              "minimum": 0,
+              "title": "Durationms",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "durationMs"
+          ],
+          "title": "Sequence_wait",
+          "type": "object"
+        },
+        "Sequence_wait_for": {
+          "additionalProperties": false,
+          "description": "轮询等待指定控件出现(text/id/className)。",
+          "properties": {
+            "text": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Text"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id"
+            },
+            "className": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Classname"
+            },
+            "timeoutMs": {
+              "default": 6000,
+              "title": "Timeoutms",
+              "type": "integer"
+            },
+            "pollMs": {
+              "default": 500,
+              "title": "Pollms",
+              "type": "integer"
+            }
+          },
+          "title": "Sequence_wait_for",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "password": {
+          "title": "Password",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "close_app": "#/$defs/SequenceStep_close_app",
+                "grid_action": "#/$defs/SequenceStep_grid_action",
+                "input_text": "#/$defs/SequenceStep_input_text",
+                "open_app": "#/$defs/SequenceStep_open_app",
+                "press_key": "#/$defs/SequenceStep_press_key",
+                "scroll_action": "#/$defs/SequenceStep_scroll_action",
+                "show_prompt": "#/$defs/SequenceStep_show_prompt",
+                "swipe_coordinates": "#/$defs/SequenceStep_swipe_coordinates",
+                "swipe_direction": "#/$defs/SequenceStep_swipe_direction",
+                "take_screenshot": "#/$defs/SequenceStep_take_screenshot",
+                "tap": "#/$defs/SequenceStep_tap",
+                "type_into": "#/$defs/SequenceStep_type_into",
+                "wait": "#/$defs/SequenceStep_wait",
+                "wait_for": "#/$defs/SequenceStep_wait_for"
+              },
+              "propertyName": "tool"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SequenceStep_close_app"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_grid_action"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_input_text"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_open_app"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_press_key"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_scroll_action"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_show_prompt"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_swipe_coordinates"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_swipe_direction"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_take_screenshot"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_tap"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_type_into"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_wait"
+              },
+              {
+                "$ref": "#/$defs/SequenceStep_wait_for"
+              }
+            ]
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "client_name": {
           "anyOf": [
             {
               "type": "string"
@@ -871,567 +1764,37 @@
             }
           ],
           "default": null,
-          "title": "Starttext"
+          "title": "Client Name"
         },
-        "startId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Startid"
-        },
-        "startBounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Startbounds"
-        },
-        "endText": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endtext"
-        },
-        "endId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endid"
-        },
-        "endBounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endbounds"
-        },
-        "durationMs": {
-          "default": 300,
-          "title": "Durationms",
-          "type": "integer"
-        },
-        "longPressMs": {
-          "default": 0,
-          "title": "Longpressms",
-          "type": "integer"
-        },
-        "pauseMs": {
+        "intervalMs": {
           "default": 100,
-          "title": "Pausems",
+          "maximum": 5000,
+          "minimum": 0,
+          "title": "Intervalms",
           "type": "integer"
         },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
+        "diffMode": {
+          "default": "final",
+          "enum": [
+            "final",
+            "none",
+            "each"
+          ],
+          "title": "Diffmode",
           "type": "string"
         },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "swipe_coordinatesArguments"
-    },
-    "swipe_direction": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "direction": {
-          "default": "up",
-          "title": "Direction",
-          "type": "string"
-        },
-        "distanceRatio": {
-          "default": 0.5,
-          "title": "Distanceratio",
-          "type": "number"
-        },
-        "durationMs": {
-          "default": 300,
-          "title": "Durationms",
-          "type": "integer"
-        },
-        "longPressMs": {
-          "default": 0,
-          "title": "Longpressms",
-          "type": "integer"
-        },
-        "pauseMs": {
-          "default": 100,
-          "title": "Pausems",
-          "type": "integer"
-        },
-        "startText": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Starttext"
-        },
-        "startId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Startid"
-        },
-        "startBounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Startbounds"
-        },
-        "endText": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endtext"
-        },
-        "endId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endid"
-        },
-        "endBounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endbounds"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "swipe_directionArguments"
-    },
-    "take_screenshot": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "bounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Bounds"
-        },
-        "scale": {
-          "default": 0.5,
-          "title": "Scale",
-          "type": "number"
-        },
-        "quality": {
-          "default": 80,
-          "title": "Quality",
-          "type": "integer"
-        },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "take_screenshotArguments"
-    },
-    "tap": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "text": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Text"
-        },
-        "desc": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Desc"
-        },
-        "id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Id"
-        },
-        "bounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Bounds"
-        },
-        "x": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "X"
-        },
-        "y": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Y"
-        },
-        "targets": {
-          "anyOf": [
-            {
-              "items": {},
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Targets"
-        },
-        "durationMs": {
-          "default": 60,
-          "title": "Durationms",
-          "type": "integer"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "tapArguments"
-    },
-    "type_into": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "text": {
-          "title": "Text",
-          "type": "string"
-        },
-        "bounds": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Bounds"
-        },
-        "targetText": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Targettext"
-        },
-        "targetId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Targetid"
-        },
-        "clickFirst": {
+        "stopOnError": {
           "default": true,
-          "title": "Clickfirst",
+          "title": "Stoponerror",
           "type": "boolean"
-        },
-        "diffParts": {
-          "default": "added,changed",
-          "title": "Diffparts",
-          "type": "string"
-        },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        },
-        "timeoutMs": {
-          "default": 2000,
-          "title": "Timeoutms",
-          "type": "integer"
         }
       },
       "required": [
         "password",
-        "text"
+        "steps"
       ],
-      "type": "object",
-      "title": "type_intoArguments"
-    },
-    "wait_for": {
-      "properties": {
-        "password": {
-          "title": "Password",
-          "type": "string"
-        },
-        "text": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Text"
-        },
-        "id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Id"
-        },
-        "className": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Classname"
-        },
-        "timeoutMs": {
-          "default": 6000,
-          "title": "Timeoutms",
-          "type": "integer"
-        },
-        "pollMs": {
-          "default": 500,
-          "title": "Pollms",
-          "type": "integer"
-        },
-        "client_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Client Name"
-        }
-      },
-      "required": [
-        "password"
-      ],
-      "type": "object",
-      "title": "wait_forArguments"
+      "title": "run_sequenceArguments",
+      "type": "object"
     }
   }
 }

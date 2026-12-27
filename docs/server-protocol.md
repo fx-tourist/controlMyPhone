@@ -1,194 +1,57 @@
-# ControlMyPhone - MCP 与 Android 控制端对接与开发文档
+# 服务端与 MCP 协议
 
-## 1. 架构设计与通信原理
+当前服务端要求客户端 versionCode 不低于 42。设备操作密码由 Android 校验；服务端不持久保存密码。首次连接由拥有者在手机上核对校验码并批准，后续使用设备身份凭据重连。
 
-`ControlMyPhone` 是一个允许外部 Agent (LLM / MCP 服务器) 远程控制 Android 手机的客户端应用。
+## 公开工具
 
-```
-+------------------+         WebSocket (JSON)         +----------------------+
-|   MCP Server     | <==============================> | ControlMyPhone (App) |
-| (Python/Node.js) |  (Long connection / Commands)    | (Android Service)    |
-+------------------+                                  +----------------------+
-         ^                                                       |
-         | Tool Calls                                            v
-+------------------+                                  +----------------------+
-|    LLM Agent     |                                  | AccessibilityService |
-| (Claude/Cursor)  |                                  |  (UI Automation)     |
-+------------------+                                  +----------------------+
-```
+当前公开 15 个工具，完整参数见 [工具契约](../server/tool_contract.json)。
 
-### 关键特性
-1. **纯正 WebSocket 双向长连接**：保持后台低延迟命令下发与实时结果回传。
-2. **前台保活服务 (Foreground Service)**：集成 Android 常驻通知与电源白名单，防止后台休眠断连。
-3. **无障碍自动化引擎 (Accessibility Service)**：无需 Root，实现精准布局解析与原生手势/按键模拟。
-4. **智能布局去噪声 (Layout Denoise)**：自动过滤全空容器、非用户可见节点及冗余装饰节点，输出结构清爽的 UI 树，极大地减少 LLM 上下文 Token 占用。
-5. **零信任指令级安全硬校验 (Mandatory Command Password)**：App 规定下发的**每一条操控指令 `params` 中必须包含 `password` 密码参数**，App 本地会进行强制硬比对，缺失或密码错误一律死拦截拒绝！
+| 类别 | 工具 |
+| --- | --- |
+| 设备与授权 | list_devices、request_device_authorization、get_device_authorization |
+| 界面查询 | diff_tree、take_screenshot、grid_action（preview / zoom）、get_installed_apps |
+| 界面操作 | run_sequence |
+| Shell 与任务 | shell_command、run_task、get_task、get_task_list、kill_task |
+| 文件 | push_file、pull_file |
 
----
+独立的点击、滑动、输入、按键和应用切换等操作入口已移除，统一通过 run_sequence 调用；单步操作也使用序列。旧 Agent 需要刷新 MCP 工具缓存。grid_action 的点击也必须通过序列。
 
-## 2. WebSocket 连接与认证协议
+## 序列示例
 
-### 2.1 端点与握手
-- **传输协议**：`ws://` 或 `wss://`
-- **数据格式**：UTF-8 JSON
-
-### 2.2 设备认证 (App -> Server)
-WebSocket 建立成功后，App 会**立刻主动**向服务器发送身份认证报文：
-
-以下为字段示意模板，不包含实际设备信息，不能直接用于连接。尖括号内容须由运行时数据替换；真实报文中的 appVersionCode 必须是整数，deviceToken 必须是随机生成的 64 位小写十六进制字符串。
+以下凭据与设备名称均为占位符：
 
 ```json
 {
-  "type": "auth",
-  "deviceId": "<DEVICE_ID>",
-  "clientName": "<CLIENT_NAME>",
-  "appVersionCode": "<APP_VERSION_CODE>",
-  "appVersionName": "<APP_VERSION_NAME>",
-  "deviceToken": "<DEVICE_TOKEN_64_HEX>",
   "password": "<DEVICE_PASSWORD>",
-  "deviceModel": "<DEVICE_MODEL>",
-  "androidVersion": "<ANDROID_VERSION>"
+  "client_name": "<CLIENT_NAME>",
+  "steps": [
+    {"tool": "tap", "args": {"x": 100, "y": 200}},
+    {"tool": "wait", "args": {"durationMs": 300}},
+    {"tool": "type_into", "args": {"text": "<INPUT_TEXT>", "clickFirst": false}},
+    {"tool": "press_key", "args": {"key": "enter"}}
+  ],
+  "intervalMs": 100,
+  "diffMode": "final",
+  "stopOnError": true
 }
 ```
 
-### 2.3 认证响应 (Server -> App)
-服务器校验 `deviceId` 与 `password` 后回复认证结果：
+- steps 为 1–50 步，执行前先校验整段参数。步骤采用 tool / args 结构；服务端将可合并操作发送到 Android 执行。
+- 密码和客户端名称只在外层提供，步骤内部不得覆盖身份或密码。
+- intervalMs 默认为 100，范围 0–5000；只在相邻的非 wait 步骤间等待，显式 wait 替代两侧默认间隔。
+- diffMode 为 final、none 或 each，分别在序列前后比较、不额外比较、逐步观察。
+- stopOnError 默认为 true。错误、取消、超时或断开会中止后续步骤，并返回已经执行的结果。
+- 服务端序列预算为 20 秒；单个 wait 的 durationMs 范围为 0–15000。
+- press_key 支持 enter，提交当前编辑器操作。
 
-```json
-{
-  "type": "auth_response",
-  "success": true,
-  "message": "Authentication successful"
-}
-```
+步骤类型及其参数以工具契约为准，包括点击、滑动、输入、按键、应用操作、等待、截图、提示和网格操作。
 
----
+## 截图与坐标
 
-## 3. 服务器命令下发格式与零信任安全规范 (Server -> App)
+截图响应包含原始及输出尺寸、缩放比例和后端信息。缩放截图和网格放大需要按响应元数据换算设备坐标。截图前移除序列完成提示，避免提示遮挡画面。
 
-服务器下发指令时，发送以下统一结构的 JSON 数据。**注意：为防止未授权指令操控设备，每一条 command 指令的 `params` 参数字典中必须携带 `password` 设备密钥！**
+Android 优先使用无障碍截图；不可用时尝试已经获得授权的 Root 后端。Root 截图使用一次性进程、本地套接字及响应校验，实际可用性取决于设备系统和权限。
 
-```json
-{
-  "type": "command",
-  "commandId": "cmd_唯一识别码",
-  "action": "动作名称",
-  "params": {
-    "password": "<DEVICE_PASSWORD>",
-    ...
-  }
-}
-```
+## 文档与测试
 
----
-
-## 4. 详细指令清单
-
-### 4.1 获取当前屏幕控件树 (`get_ui_tree`)
-获取当前前台应用包名及 UI 控件树层次结构，自动去噪声。
-
-- **Action**: `get_ui_tree`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `cleanNoise` (Boolean, 可选, 默认 `true`): 是否开启布局去噪声过滤
-
-**请求示例**:
-```json
-{
-  "type": "command",
-  "commandId": "cmd_001",
-  "action": "get_ui_tree",
-  "params": {
-    "password": "<DEVICE_PASSWORD>",
-    "cleanNoise": true
-  }
-}
-```
-
----
-
-### 4.2 点击控件 (`click_node`)
-通过文本、ID、类名或 Bounds 坐标匹配并点击指定 UI 节点。
-
-- **Action**: `click_node`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `text` (String, 可选): 控件显示文本或 Description
-  - `id` (String, 可选): 控件 Resource ID
-  - `className` (String, 可选): 控件类名
-  - `bounds` (String, 可选): 控件物理坐标区域 `"[left,top][right,bottom]"`
-
----
-
-### 4.3 方向/组件滑动 (`swipe_direction`)
-根据方向或控件在指定边界内滑动，支持设置起点长按毫秒数。
-
-- **Action**: `swipe_direction`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `direction` (String, 可选, 默认 `"up"`): `"up"` | `"down"` | `"left"` | `"right"`
-  - `distanceRatio` (Float, 可选, 默认 `0.5`): 滑动距离占组件/屏幕比例
-  - `durationMs` (Long, 可选, 默认 `300`): 滑动手势耗时(毫秒)
-  - `longPressMs` (Long, 可选, 默认 `0`): 在起点按住保持的长按毫秒数
-  - `startText` / `startId` / `startBounds` (String, 可选): 滑动起点控件
-  - `endText` / `endId` / `endBounds` (String, 可选): 滑动终点控件
-
----
-
-### 4.4 坐标/组件拖拽滑动 (`swipe_coordinates`)
-控制滑动起点与终点物理坐标或组件间平滑拖拽。
-
-- **Action**: `swipe_coordinates`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `startX`, `startY`, `endX`, `endY` (Float, 可选): 起点/终点物理坐标
-  - `startText` / `startId` / `startBounds` (String, 可选): 起点控件
-  - `endText` / `endId` / `endBounds` (String, 可选): 终点控件
-  - `durationMs` (Long, 可选, 默认 `300`): 滑动耗时(毫秒)
-  - `longPressMs` (Long, 可选, 默认 `0`): 在起点按住保持的长按毫秒数
-
----
-
-### 4.5 输入文本 (`input_text`)
-- **Action**: `input_text`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `text` (String, 必填): 输入文本
-  - `targetText` / `targetId` (String, 可选): 目标输入框
-
----
-
-### 4.6 按键操作 (`press_key`)
-- **Action**: `press_key`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `key` (String, 必填): `"back"` | `"home"` | `"recents"` | `"notifications"` | `"quick_settings"` | `"power"`
-
----
-
-### 4.7 打开 App (`open_app`)
-- **Action**: `open_app`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-  - `packageName` (String, 必填): 应用包名
-
----
-
-### 4.8 截屏 (`take_screenshot`)
-- **Action**: `take_screenshot`
-- **Params**:
-  - `password` (String, **必填**): 设备认证密码
-
----
-
-## 5. App 命令执行响应格式 (App -> Server)
-
-```json
-{
-  "type": "response",
-  "commandId": "cmd_001",
-  "success": true,
-  "message": "Swipe executed successfully",
-  "data": { ... }
-}
-```
+设备认证字段见 [Android 协议](android-protocol.md)。服务端测试位于 [server/tests](../server/tests/)，覆盖序列校验、输入确认、截图、坐标、授权和 MCP 契约，使用隔离设备与临时数据库。

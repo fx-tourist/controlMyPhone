@@ -42,11 +42,11 @@ class RouteIntegrationTests(unittest.TestCase):
             with client.websocket_connect("/ws/device") as first:
                 code = server.manager.identities.issue_code("integration-first")["pairingCode"]
                 first.send_json({"type": "auth", "deviceId": "integration-first", "clientName": "测试手机",
-                                 "appVersionCode": 33, "deviceToken": secrets.token_hex(32), "pairingCode": code})
+                                 "appVersionCode": 42, "deviceToken": secrets.token_hex(32), "pairingCode": code})
                 self.assertTrue(first.receive_json()["success"])
                 with client.websocket_connect("/ws/device") as second:
                     second_code = server.manager.identities.issue_code("integration-second")["pairingCode"]
-                    second.send_json({"type": "auth", "deviceId": "integration-second", "clientName": "测试手机", "appVersionCode": 33,
+                    second.send_json({"type": "auth", "deviceId": "integration-second", "clientName": "测试手机", "appVersionCode": 42,
                                       "deviceToken": secrets.token_hex(32), "pairingCode": second_code})
                     self.assertEqual(second.receive_json()["reasonCode"], "CLIENT_NAME_TAKEN")
                 first.send_json({"type": "ping"})

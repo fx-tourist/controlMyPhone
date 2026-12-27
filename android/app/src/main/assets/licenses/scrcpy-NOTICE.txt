@@ -1,0 +1,5 @@
+The Android system-server DisplayControl loading in RootScreenshotWorker is adapted from
+scrcpy by Genymobile and its contributors.
+Source: https://github.com/Genymobile/scrcpy/blob/master/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayControl.java
+Licensed under the Apache License, Version 2.0. See scrcpy-LICENSE.txt.
+ControlMyPhone uses its own one-shot screenshot worker and binary IPC transport.

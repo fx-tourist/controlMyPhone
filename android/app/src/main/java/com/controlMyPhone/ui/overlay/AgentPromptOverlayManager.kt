@@ -21,11 +21,11 @@ object AgentPromptOverlayManager {
     private var dismissRunnable: Runnable? = null
 
     @Volatile
-    private var hidden: Boolean = false
+    private var enabled: Boolean = true
 
-    fun setHidden(context: Context, hide: Boolean) {
-        hidden = hide
-        if (hide) {
+    fun setEnabled(context: Context, show: Boolean) {
+        enabled = show
+        if (!show) {
             mainHandler.post {
                 val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 if (windowManager != null) removeCurrentPrompt(windowManager)
@@ -38,13 +38,13 @@ object AgentPromptOverlayManager {
      * 使用 FLAG_NOT_TOUCHABLE，不拦截触摸与手势。
      */
     fun showPrompt(context: Context, text: String) {
-        if (hidden) return
+        if (!enabled) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
             return
         }
 
         mainHandler.post {
-            if (!hidden) showPromptInternal(context.applicationContext, text)
+            if (enabled) showPromptInternal(context.applicationContext, text)
         }
     }
 

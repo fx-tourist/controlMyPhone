@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -16,6 +17,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -35,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private var isBound = false
     private var connectionStateJob: Job? = null
     private var authorizationJob: Job? = null
+    private var openSettingsRequested by mutableStateOf(false)
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -67,6 +72,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        openSettingsRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            intent?.action == NotificationManager.ACTION_AUTOMATIC_ZEN_RULE
 
         // 强行开启设备最高硬件刷新率 (120Hz / 144Hz)，解锁极致流畅的高帧率渲染
         enableHighRefreshRate()
@@ -84,10 +91,18 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = PureWhite
                 ) {
-                    MainScreen(viewModel = viewModel)
+                    MainScreen(viewModel = viewModel, openSettingsRequested = openSettingsRequested,
+                        onSettingsRequestConsumed = { openSettingsRequested = false })
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            intent.action == NotificationManager.ACTION_AUTOMATIC_ZEN_RULE) openSettingsRequested = true
     }
 
     /**
